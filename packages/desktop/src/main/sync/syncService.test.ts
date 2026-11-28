@@ -351,6 +351,18 @@ describe('SyncService over git', { timeout: 60_000 }, () => {
     expect(runs).toBe(2)
   })
 
+  it('reports a pause it holds, and not a whilePaused hold its caller releases (compaction carries it over a reopen)', async () => {
+    const a = await device('A', { enabled: false })
+    expect(a.service.isPaused).toBe(false)
+    await a.service.whilePaused(async () => {
+      expect(a.service.isPaused).toBe(false)
+    })
+    await a.service.pause()
+    expect(a.service.isPaused).toBe(true)
+    a.service.resume()
+    expect(a.service.isPaused).toBe(false)
+  })
+
   it('delivers a page from A to B through the repository', async () => {
     const a = await device('A', { enabled: false })
     const b = await device('B', { enabled: false })

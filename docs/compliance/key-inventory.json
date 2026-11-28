@@ -464,6 +464,7 @@
       "owner": "services.ts / db/openDatabase.ts",
       "keyName": "lk",
       "uses": [
+        "db/compactNotes.ts",
         "vault/migration.ts",
         "vault/testVault.ts"
       ]
