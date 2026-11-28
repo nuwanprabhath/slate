@@ -424,7 +424,7 @@ export class DocStore {
     return row !== undefined
   }
 
-  /** The database's size in bytes: what a VACUUM needs free on the disk. */
+  /** The database's size in bytes: what compacting it needs free on the disk, plus headroom. */
   sizeBytes(): number {
     const pages = this.db.pragma('page_count', { simple: true }) as number
     const size = this.db.pragma('page_size', { simple: true }) as number
@@ -432,24 +432,13 @@ export class DocStore {
   }
 
   /**
-   * Folds the WAL into the file and truncates it, and rewrites the file without its free pages where
-   * SQLite may (GDPR-04). Refused inside a transaction, where SQLite cannot run it; the caller pauses
-   * sync first. Every connection runs with `secure_delete`, so a deleted row's bytes are already zeros
-   * in the file and the checkpoint is what removes the WAL's older copies of them.
-   *
-   * `@slate/native`'s authorizer refuses every ATTACH, and VACUUM attaches a temporary database of its
-   * own, so today the VACUUM step is refused with SQLITE_AUTH and the file keeps its size (zeroed free
-   * pages). Only that refusal is passed over; any other failure is the caller's.
+   * Folds the WAL into the file and truncates it (GDPR-04): every connection runs with `secure_delete`, so a deleted
+   * row's bytes are already zeros in the file, and the checkpoint removes the WAL's older copies of them. Refused
+   * inside a transaction, where SQLite cannot run it. Rewriting the file without its free pages is compaction's job
+   * (`compactDatabase`, which needs the database closed): VACUUM attaches, and the module's authorizer refuses that.
    */
-  vacuum(): void {
-    if (this.db.inTransaction) throw new Error('VACUUM cannot run inside a transaction')
-    this.db.pragma('wal_checkpoint(TRUNCATE)')
-    try {
-      this.db.exec('VACUUM')
-    } catch (e) {
-      if ((e as { code?: unknown }).code !== 'SQLITE_AUTH') throw e
-    }
-    // VACUUM in WAL mode writes the new file through the WAL: fold it back and truncate it.
+  checkpoint(): void {
+    if (this.db.inTransaction) throw new Error('A checkpoint cannot run inside a transaction')
     this.db.pragma('wal_checkpoint(TRUNCATE)')
   }
 

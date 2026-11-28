@@ -70,7 +70,7 @@ Slate stores these in one local database file (`slate.db`) plus a few folders. "
 | Data | Where (table or file) | Contains | Kept for | Export |
 | --- | --- | --- | --- | --- |
 | Notes, with their edit history | `snapshots`, `updates` | All note content, including text you later deleted (the history allows undo and sync merging) | Until you delete the note, or Erase all. For a note never synced, Settings → Privacy → Erase edit history drops deleted text | exported: the current text as Markdown, not the edit history |
-| Search index | `search` | The plain text of every box, so search is fast | Rewritten as you edit; freed space is overwritten with zeros (from 0.8 on; text deleted before 0.8 in a database without a vault may remain in free space until the database is rewritten), and Purge caches rebuilds the index | not exported: rebuilt from the notes, which are |
+| Search index | `search` | The plain text of every box, so search is fast | Rewritten as you edit; freed space is overwritten with zeros (from 0.8 on), and Purge caches and logs rebuilds the index and rewrites the database, so text deleted before 0.8 is gone after a purge | not exported: rebuilt from the notes, which are |
 | Edit sequence bookkeeping | `doc_heads`, `seq_counter` | Counters per note, no content | With the notes | not exported: counters with no content |
 | Settings | `settings` | Your preferences, consents, the sync remote address, device id, theme prompts | Until you change them or erase all | exported |
 | Images | `blob_data` (with a vault) or the `blobs` folder (without) | Images pasted into notes | Until no note uses them and you purge caches in Settings → Privacy | exported |
@@ -95,11 +95,12 @@ Open Settings → Privacy.
 
 - **Access and portability:** "Export everything…" writes your notes as Markdown with their images, your
   settings, the AI activity, the sync conflicts and the security record to a folder you pick.
-- **Erasure:** delete a note in the library, and the space it used is overwritten with zeros (from 0.8 on; text deleted before 0.8 in a database without a vault may remain in free space until the database is rewritten); "Purge caches and
-  logs" removes unused images, temporary files and logs; "Erase all Slate data…" (type `ERASE`) removes every
+- **Erasure:** delete a note in the library, and the space it used is overwritten with zeros (from 0.8 on). "Purge caches and
+  logs" removes unused images, temporary files and logs, then rewrites the database as a fresh copy, so text deleted
+  before 0.8 is gone after a purge and the file shrinks to what your notes use; "Erase all Slate data…" (type `ERASE`) removes every
   Slate file and sealed sign-in token on this computer and restarts Slate. The system keyring keeps one entry,
   Slate's storage key, which opens nothing once those files are gone. "Erase edit history…" replaces a note's
-  history with its current state, so text you deleted no longer sits in it (zeroed from 0.8 on, as above). It works on a note that has never been
+  history with its current state, so text you deleted no longer sits in it (its space is zeroed, as above). It works on a note that has never been
   synced, with sync off; a note already on another device could not be merged with that device's edits afterwards,
   so Slate refuses it and says why. Data you already synced stays at your sync provider until you remove it there.
 - **Withdrawing consent:** each consent in the list has a Withdraw button. Withdrawing is as easy as granting.

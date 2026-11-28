@@ -21,6 +21,9 @@ let search: SearchIndex
 let profile: ProfileId | null
 let sync: { pause: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn>; whilePaused: ReturnType<typeof vi.fn>; held: number }
 let tmp = ''
+/** The compaction main runs (db/compactNotes.ts; its own tests rewrite real files): records whether sync was held then. */
+let compact: ReturnType<typeof vi.fn<() => Promise<{ before: number; after: number }>>>
+let heldDuringCompact: number[]
 
 function deps(): RetentionDeps {
   return {
@@ -32,6 +35,7 @@ function deps(): RetentionDeps {
     profile: () => profile,
     strict: () => true,
     tmpDir: tmp,
+    compact,
   }
 }
 
@@ -56,6 +60,11 @@ beforeEach(() => {
       }
     }),
   }
+  heldDuringCompact = []
+  compact = vi.fn(async () => {
+    heldDuringCompact.push(sync.held)
+    return { before: 5_000_000, after: 1_000_000 }
+  })
   log.configure({ enabled: true, dir: join(root, 'logs'), maxSizeMb: 20 })
   securityLog.configure({ enabled: true, dir: join(root, 'security-log'), maxSizeMb: 2, retentionDays: 90 })
 })
@@ -122,11 +131,18 @@ describe('purge', () => {
     expect(blobs.has(name(used))).toBe(true)
     expect(blobs.has(name(orphan))).toBe(false)
     expect(report).toMatchObject({ scope: 'caches', blobs: 1 })
-    expect(report.bytesFreed).toBeGreaterThanOrEqual(0)
     expect(sync.whilePaused).toHaveBeenCalledTimes(1)
     // A bare pause/resume would undo a pause someone else holds (a vault migration's remote claim).
     expect(sync.pause).not.toHaveBeenCalled()
     expect(sync.resume).not.toHaveBeenCalled()
+  })
+
+  it('caches: compacts the database once the sweep let go of sync, and reports the bytes the file shrank by', async () => {
+    const report = await createRetention(deps()).purge('caches')
+    expect(compact).toHaveBeenCalledTimes(1)
+    // Compaction closes and reopens the services (sync included), so it runs after the pause, never inside it.
+    expect(heldDuringCompact).toEqual([0])
+    expect(report.bytesFreed).toBe(4_000_000)
   })
 
   it('caches: keeps an image only an unresolved sync conflict mentions', async () => {
@@ -152,10 +168,11 @@ describe('purge', () => {
     await expect(retention.purge('caches')).rejects.toThrow(/free/)
     expect(blobs.has(orphan.slice('slate-blob://blob/'.length))).toBe(true)
     expect(sync.whilePaused).not.toHaveBeenCalled()
+    expect(compact).not.toHaveBeenCalled()
   })
 
   it('caches: resumes sync even when the rewrite fails', async () => {
-    const retention = createRetention({ ...deps(), store: () => Object.assign(Object.create(store) as DocStore, { vacuum: () => { throw new Error('busy') } }) })
+    const retention = createRetention({ ...deps(), compact: () => Promise.reject(new Error('busy')) })
     await expect(retention.purge('caches')).rejects.toThrow('busy')
     expect(sync.whilePaused).toHaveBeenCalledTimes(1)
     expect(sync.held).toBe(0)
