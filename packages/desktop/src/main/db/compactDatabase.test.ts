@@ -11,7 +11,7 @@ import { LoroDoc } from 'loro-crdt'
 import { DbBlobStore } from '../blobs'
 import { DocStore } from '../store'
 import { openDatabase, WrongKey } from './openDatabase'
-import { COMPACT_STEPS, compactDatabase, NotEnoughSpace, OtherProgramHasNotesOpen, recoverCompaction, removeStrayDatabases, UnknownTable } from './migrateToEncrypted'
+import { cleanupPlaintext, COMPACT_STEPS, compactDatabase, NotEnoughSpace, OtherProgramHasNotesOpen, recoverCompaction, removeStrayDatabases, UnknownTable } from './migrateToEncrypted'
 import { testKey } from './testModule'
 
 const MARKER = 'PRE-0.8-LEFTOVER-5e1b'
@@ -207,6 +207,21 @@ describe('compactDatabase: a crash after any step leaves usable notes, and the n
     expect(leftovers(dir)).toEqual([])
     expectNotes(file, key)
   })
+})
+
+describe('compactDatabase: leftovers once the notes are encrypted', () => {
+  for (const step of ['copy', 'swap'] as const) {
+    it(`cleanupPlaintext removes a plaintext compaction's leftovers (crash after ${step}), and never puts slate.db back`, () => {
+      const file = join(dir, 'slate.db')
+      seeded(file, null)
+      const crashed = join(snaps, step)
+      compactDatabase({ file, key: null, afterStep: (s) => s === step && snapshot(dir, crashed) })
+      expect(leftovers(crashed).length).toBeGreaterThan(0)
+      cleanupPlaintext(crashed, mkdtempSync(join(snaps, 'tmp-')))
+      expect(leftovers(crashed)).toEqual([])
+      expect(existsSync(join(crashed, 'slate.db'))).toBe(false)
+    })
+  }
 })
 
 describe('compactDatabase: refusals', () => {

@@ -738,6 +738,12 @@ export function removeStrayDatabases(dataDir: string, verifiedDb?: string): numb
 
 /** §7.4 step 6: unlinks every plaintext copy of the notes once the encrypted database is authoritative. */
 export function cleanupPlaintext(dataDir: string, tempDir: string = tmpdir()): void {
+  // A plaintext compaction's leftovers hold the notes too, and removeStrayDatabases only reads `slate-*`. Not
+  // recoverCompaction: with slate.db about to go, it would put the old copy back under that name.
+  const plain = compactNames(join(dataDir, 'slate.db'))
+  removeTemp(plain.tmp)
+  scrub(plain.old)
+  rmSync(plain.old, { force: true })
   for (const f of ['slate.db', 'slate.db-wal', 'slate.db-shm']) rmSync(join(dataDir, f), { force: true })
   for (const d of ['blobs', 'Cache', 'Code Cache']) rmSync(join(dataDir, d), { recursive: true, force: true })
   removeStrayDatabases(dataDir)

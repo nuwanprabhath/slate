@@ -326,6 +326,19 @@ describe('scripts/sign-update.mjs', () => {
     }
   }, 60_000)
 
+  it('the SLATE_OPENSSL command gets the SLH-DSA key on stdin only: no signing key reaches its environment', () => {
+    const k = keys()
+    const r = release()
+    const seen = join(tempDir(), 'env.txt')
+    const wrapper = join(tempDir(), 'openssl-wrapper.sh')
+    writeFileSync(wrapper, `#!/bin/sh\nenv >> '${seen}'\nexec '${OPENSSL}' "$@"\n`, { mode: 0o700 })
+    const out = run(r.dir, k, pinnedSource(k), { SLATE_OPENSSL: wrapper })
+    expect(out.status, out.stderr).toBe(0)
+    const env = readFileSync(seen, 'utf8')
+    expect(env).not.toMatch(/SLATE_UPDATE_SIGNING_KEY/)
+    for (const pem of [k.edPrivatePem, k.mlPrivatePem, k.ml87PrivatePem, k.slhPrivatePem]) expect(env).not.toContain(pem.split('\n')[1])
+  }, 60_000)
+
   it('T-PQ-V3-05: never publishes without SLH-DSA: a runtime that cannot sign it refuses unless SLATE_OPENSSL names OpenSSL 3.5 or later', () => {
     const k = keys()
     for (const [name, openssl, why] of [
