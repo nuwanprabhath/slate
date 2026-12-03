@@ -65,7 +65,7 @@ test('Purge caches and logs rewrites the database, and the notes keep working af
   await openPrivacy(page)
   await page.getByTestId('privacy-purge').click()
   await page.getByTestId('privacy-purge-confirm-yes').click()
-  await expect(page.getByTestId('privacy-data-note')).toContainText('The database was rewritten and is', { timeout: 30_000 })
+  await expect(page.getByTestId('privacy-data-note')).toContainText(/The database was rewritten (and is .+ smaller|as a fresh copy)\./, { timeout: 30_000 })
   await expect(page.getByTestId('privacy-purge')).toBeEnabled()
   expect(readdirSync(userData).filter((n) => n.includes('.compact.'))).toEqual([])
   await page.keyboard.press('Escape')

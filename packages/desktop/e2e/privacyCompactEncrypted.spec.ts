@@ -37,7 +37,7 @@ test('Purge caches and logs rewrites an encrypted database under its key: the no
     await current.getByTestId('settings-nav-privacy').click()
     await current.getByTestId('privacy-purge').click()
     await current.getByTestId('privacy-purge-confirm-yes').click()
-    await expect(current.getByTestId('privacy-data-note')).toContainText('The database was rewritten and is', { timeout: 30_000 })
+    await expect(current.getByTestId('privacy-data-note')).toContainText(/The database was rewritten (and is .+ smaller|as a fresh copy)\./, { timeout: 30_000 })
     expect(readdirSync(userData).filter((n) => n.includes('.compact.'))).toEqual([])
 
     // The AI socket was closed for the rewrite and is serving the reopened notes again.
