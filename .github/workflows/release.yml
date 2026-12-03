@@ -200,7 +200,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Node 24 (OpenSSL 3.5) here only: the signer makes ML-DSA-65 signatures, which Node 22 cannot.
+      # Node 24 (OpenSSL 3.5) here only: the signer makes ML-DSA-65, ML-DSA-87 and SLH-DSA-SHA2-256s signatures,
+      # which Node 22 cannot (SLH-DSA in node:crypto since Node 24.8).
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -229,19 +230,31 @@ jobs:
         run: |
           cp evidence-artifact/traceability-evidence.json dist/traceability-evidence.json
           node -e "const e = require('./dist/traceability-evidence.json'); if (e.commit !== process.env.GITHUB_SHA) { console.error('::error::traceability-evidence.json is for ' + e.commit + ', not ' + process.env.GITHUB_SHA); process.exit(1) }"
-      - name: The signing runtime has OpenSSL 3.5 or later (ML-DSA-65)
+      # D-13: every component signs in node:crypto here, never through an OpenSSL command (SLATE_OPENSSL stays unset).
+      - name: The signing runtime has OpenSSL 3.5 or later and signs ML-DSA-65, ML-DSA-87 and SLH-DSA-SHA2-256s with a context
         run: |
           node -p "process.versions.node + ' OpenSSL ' + process.versions.openssl"
-          node -e "const [a, b] = process.versions.openssl.split('.').map(Number); if (a < 3 || (a === 3 && b < 5)) { console.error('OpenSSL ' + process.versions.openssl + ' < 3.5: cannot sign ML-DSA-65'); process.exit(1) }"
+          node -e "const [a, b] = process.versions.openssl.split('.').map(Number); if (a < 3 || (a === 3 && b < 5)) { console.error('OpenSSL ' + process.versions.openssl + ' < 3.5: cannot sign ML-DSA or SLH-DSA'); process.exit(1) }"
+          node -e "const c = require('node:crypto'); const ctx = Buffer.from('slate-update'); const m = Buffer.from('probe'); for (const t of ['ml-dsa-65', 'ml-dsa-87', 'slh-dsa-sha2-256s']) { const k = c.generateKeyPairSync(t); const s = c.sign(null, m, { key: k.privateKey, context: ctx }); if (!c.verify(null, m, { key: k.publicKey, context: ctx }, s) || c.verify(null, m, { key: k.publicKey, context: Buffer.from('other') }, s)) { console.error(t + ': no context-bound signing in Node ' + process.versions.node); process.exit(1) } }"
       # Offline signatures the app checks before it offers, downloads or installs an update
-      # (packages/desktop/src/main/update/signature.ts): <file>.sig (Ed25519, clients up to 0.3.x) and
-      # <file>.pq.sig (ml-dsa-65+ed25519). Fails the release when either secret is missing or the runtime
-      # cannot sign ML-DSA-65; dist/*.sig below uploads both.
+      # (packages/desktop/src/main/update/signature.ts): <file>.sig (Ed25519, clients up to 0.3.x),
+      # <file>.pq.sig (ml-dsa-65+ed25519, clients from 0.4.0 that pin the v2 key) and <file>.pq3.sig
+      # (ml-dsa-87+slh-dsa-sha2-256s+ed25519, D-13, every later client). Fails the release when any secret is
+      # missing or the runtime cannot sign each algorithm; dist/*.sig below uploads all three.
       - name: Sign the update feeds and artefacts
         env:
           SLATE_UPDATE_SIGNING_KEY: ${{ secrets.SLATE_UPDATE_SIGNING_KEY }}
           SLATE_UPDATE_SIGNING_KEY_MLDSA: ${{ secrets.SLATE_UPDATE_SIGNING_KEY_MLDSA }}
+          SLATE_UPDATE_SIGNING_KEY_MLDSA87: ${{ secrets.SLATE_UPDATE_SIGNING_KEY_MLDSA87 }}
+          SLATE_UPDATE_SIGNING_KEY_SLHDSA: ${{ secrets.SLATE_UPDATE_SIGNING_KEY_SLHDSA }}
         run: node scripts/sign-update.mjs dist
+      - name: Every feed and artefact has all three signatures
+        run: |
+          for f in dist/*; do
+            case "$f" in *.sig) continue ;; esac
+            [ -f "$f" ] || continue
+            if ! { test -f "$f.sig" && test -f "$f.pq.sig" && test -f "$f.pq3.sig"; }; then echo "::error::$f lacks one of .sig, .pq.sig, .pq3.sig"; exit 1; fi
+          done
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           name: Slate ${{ github.ref_name }}
