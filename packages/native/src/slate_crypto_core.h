@@ -152,6 +152,15 @@ int scc_sqlcipher_raw_key(uint32_t key, char out[68]);
 #define SCC_MLDSA_MAX_CONTEXT ((size_t)255)
 int scc_mldsa_verify(int level, const unsigned char *spki_der, size_t spki_len, const unsigned char *msg, size_t msg_len,
                      const unsigned char *ctx, size_t ctx_len, const unsigned char *sig, size_t sig_len);
+/* PQ v3 update signatures (decision D-13): SLH-DSA-SHA2-256s verification, FIPS 205 "pure" mode with a context
+ * string (§10.2), the hash-based third component of `ml-dsa-87+slh-dsa-sha2-256s+ed25519`. `spki_der` must be exactly an
+ * id-slh-dsa-sha2-256s SubjectPublicKeyInfo (RFC 9909), `sig` exactly 29792 bytes, `ctx` at most 255 bytes; anything
+ * else is SCC_ERR_ARG. SCC_OK for a valid signature, SCC_ERR_AUTH for an invalid one. Like scc_mldsa_verify it runs in
+ * the standard library context, outside the module's approved boundary (provider 3.1.2 has no SLH-DSA), on public data
+ * only, and is not refused by scc_require_approved_keys. */
+#define SCC_SLHDSA_MAX_CONTEXT ((size_t)255)
+int scc_slhdsa_verify(const unsigned char *spki_der, size_t spki_len, const unsigned char *msg, size_t msg_len, const unsigned char *ctx,
+                      size_t ctx_len, const unsigned char *sig, size_t sig_len);
 /* PQ-A1 inventory (status queries, safe in every init state): the post-quantum algorithms the standard context can
  * create keys for (ML-KEM-768, ML-KEM-1024, ML-DSA-65, ML-DSA-87, SLH-DSA-SHA2-256s), comma-separated; and whether the
  * loaded FIPS provider itself offers ML-KEM-768 and ML-DSA-65 (never with provider 3.1.2). */

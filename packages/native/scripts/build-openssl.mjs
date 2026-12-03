@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 // Builds the two OpenSSL pieces @slate/native needs, per target (audit §4.9):
-//  1. libcrypto 3.5.x, static, hidden visibility -> .build/openssl/<target>/{include,lib/libcrypto.a}
+//  1. libcrypto 3.5.x, static, hidden visibility -> .build/openssl/<target>/{include,lib/libcrypto.a}, and the
+//     `openssl` command linked against it -> .build/openssl/<target>/bin/openssl. Only tests and tools run that
+//     command (the update signer's tests sign SLH-DSA with it; crossCheck.sh can verify with it); nothing ships it.
 //  2. the OpenSSL FIPS Provider from the validated 3.1.2 source (CMVP #4985), built exactly as its
 //     Security Policy says (`./Configure enable-fips && make && make install_fips`)
 //     -> fips/<target>/{fips.dylib|fips.so, fipsmodule.cnf}, and its SHA-256 into fips-digest.json.
 // Each tarball must hash to the pin in deps.lock.json; anything else is refused before extraction.
 //
-// PQ-A1: libcrypto must keep ML-DSA and ML-KEM (update signatures, the inventory); the build fails otherwise.
+// PQ-A1, D-13: libcrypto must keep ML-DSA, ML-KEM and SLH-DSA (update signatures, the inventory); the build fails
+// otherwise.
 //
 // Usage: node scripts/build-openssl.mjs [--target darwin-arm64|darwin-x64|linux-x64] [--only openssl|fips] [--jobs N]
 //        node scripts/build-openssl.mjs --check-pq [--libcrypto <path>]   (only the PQ check, on an existing build)
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -58,9 +61,9 @@ const jobs = `-j${args.jobs}`
 const UNREACHABLE_PREFIX = '/nonexistent/slate-openssl'
 
 const UNREACHABLE_PREFIX_ARGS = [`--prefix=${UNREACHABLE_PREFIX}`, `--openssldir=${UNREACHABLE_PREFIX}/ssl`, '--libdir=lib']
-const LIBCRYPTO_CONFIGURE = ['no-shared', 'no-tests', 'no-apps', 'no-legacy', 'no-docs', 'enable-ec_nistp_64_gcc_128', '-fPIC', '-fvisibility=hidden']
+const LIBCRYPTO_CONFIGURE = ['no-shared', 'no-tests', 'no-legacy', 'no-docs', 'enable-ec_nistp_64_gcc_128', '-fPIC', '-fvisibility=hidden']
 const PQ_DISABLES = ['no-ml-dsa', 'no-ml-kem', 'no-slh-dsa']
-const PQ_SYMBOLS = ['ossl_ml_dsa_verify', 'ossl_ml_kem_encap_seed']
+const PQ_SYMBOLS = ['ossl_ml_dsa_verify', 'ossl_ml_kem_encap_seed', 'ossl_slh_dsa_verify']
 
 function refusePqDisables(configureArgs) {
   const bad = configureArgs.filter((a) => PQ_DISABLES.includes(a))
@@ -72,7 +75,7 @@ function checkPqSymbols(archive) {
   const nm = execFileSync('nm', [archive], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
   const defined = new Set([...nm.matchAll(/^[0-9a-fA-F]+ T _?(\w+)$/gm)].map((m) => m[1]))
   const missing = PQ_SYMBOLS.filter((sym) => !defined.has(sym))
-  if (missing.length) throw new Error(`build-openssl: ${archive} lacks ${missing.join(', ')} (ML-DSA / ML-KEM compiled out)`)
+  if (missing.length) throw new Error(`build-openssl: ${archive} lacks ${missing.join(', ')} (ML-DSA / ML-KEM / SLH-DSA compiled out)`)
   console.log(`build-openssl: ${basename(archive)} defines ${PQ_SYMBOLS.join(', ')}`)
 }
 
@@ -90,6 +93,7 @@ async function buildLibcrypto() {
   refusePqDisables(configure)
   run('perl', configure, src)
   run('make', [jobs, 'build_libs'], src)
+  run('make', [jobs, join('apps', 'openssl')], src)
   const destdir = join(BUILD_DIR, target, 'destdir')
   rmSync(destdir, { recursive: true, force: true })
   rmSync(prefix, { recursive: true, force: true })
@@ -98,6 +102,9 @@ async function buildLibcrypto() {
   mkdirSync(dirname(prefix), { recursive: true })
   renameSync(join(destdir, UNREACHABLE_PREFIX), prefix)
   rmSync(destdir, { recursive: true, force: true })
+  mkdirSync(join(prefix, 'bin'), { recursive: true })
+  copyFileSync(join(src, 'apps', 'openssl'), join(prefix, 'bin', 'openssl'))
+  chmodSync(join(prefix, 'bin', 'openssl'), 0o755)
   rmSync(src, { recursive: true, force: true })
   checkPqSymbols(join(prefix, 'lib', 'libcrypto.a'))
 }

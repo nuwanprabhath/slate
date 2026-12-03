@@ -44,6 +44,9 @@ function fakeNative(over: Partial<SlateNative> = {}): FakeNative {
     mldsaVerify: () => {
       throw Object.assign(new Error('mldsaVerify is not in the fake'), { code: 'SCC_2' })
     },
+    slhdsaVerify: () => {
+      throw Object.assign(new Error('slhdsaVerify is not in the fake'), { code: 'SCC_2' })
+    },
     enterErrorState() {
       self.errored = true
       keys.clear()

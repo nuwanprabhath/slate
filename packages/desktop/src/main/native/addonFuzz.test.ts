@@ -104,6 +104,7 @@ const rows: Record<string, Row> = {
   sha256: { args: ['b'], ret: 'bytes', good: (r) => [r.bytes(20)] },
   randomBytes: { args: ['n'], ret: 'bytes', good: () => [16] },
   mldsaVerify: { args: ['level', 'b', 'b', 'b', 'b'], ret: 'bool' },
+  slhdsaVerify: { args: ['b', 'b', 'b', 'b'], ret: 'bool' },
 }
 
 // ---- generators. Specs are plain data, turned into live values inside the property, because the addon
