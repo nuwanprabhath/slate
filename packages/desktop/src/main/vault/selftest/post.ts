@@ -42,6 +42,8 @@ export const KAT_IDS = [
   'POST-SLE1-OPEN',
   'POST-NAME-V2',
   'POST-MLDSA-VERIFY',
+  'POST-MLDSA87-VERIFY',
+  'POST-SLHDSA-VERIFY',
   'POST-DRBG',
   'POST-ZEROIZE',
 ] as const
@@ -371,6 +373,22 @@ async function runChecks(n: SlateNative, opts: PostOptions, ran: KatId[], failed
     const bad = Uint8Array.from(m.sig)
     bad[0] = (bad[0] ?? 0) ^ 0x01
     return !n.mldsaVerify(65, m.spki, m.msg, m.ctx, bad)
+  })
+  // The v3 update signature's two post-quantum components, checked the same way: the ACVP vector verifies and the
+  // signature with one flipped bit comes back false.
+  await check('POST-MLDSA87-VERIFY', () => {
+    const m = KAT.mldsa87
+    if (!n.mldsaVerify(87, m.spki, m.msg, m.ctx, m.sig)) return false
+    const bad = Uint8Array.from(m.sig)
+    bad[0] = (bad[0] ?? 0) ^ 0x01
+    return !n.mldsaVerify(87, m.spki, m.msg, m.ctx, bad)
+  })
+  await check('POST-SLHDSA-VERIFY', () => {
+    const m = KAT.slhdsa
+    if (!n.slhdsaVerify(m.spki, m.msg, m.ctx, m.sig)) return false
+    const bad = Uint8Array.from(m.sig)
+    bad[0] = (bad[0] ?? 0) ^ 0x01
+    return !n.slhdsaVerify(m.spki, m.msg, m.ctx, bad)
   })
   await check('POST-DRBG', () => {
     // A sanity check only: the module runs the SP 800-90A/B health tests itself.

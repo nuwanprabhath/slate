@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { refHkdf, refKbkdf, refVid } from '../../../../test/vaultKeys'
 import { sigVerCases, spki } from '../../../../../native/test/vectors/mldsa/sigver'
+import { slhSigVerCases, slhSpki } from '../../../../../native/test/vectors/slhdsa/sigver'
 import { KAT, KAT_VAULT_ID } from './vectors'
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
@@ -112,6 +113,28 @@ describe('T-PQ-A4: the ML-DSA-65 vector', () => {
     expect(c).toMatchObject({ level: 65, passed: true })
     const v = KAT.mldsa65
     expect(hex(v.spki)).toBe(spki(65, c.pk).toString('hex'))
+    expect(hex(v.msg)).toBe(c.message.toString('hex'))
+    expect(hex(v.ctx)).toBe(c.context.toString('hex'))
+    expect(hex(v.sig)).toBe(c.signature.toString('hex'))
+  })
+})
+
+describe('the v3 update signature vectors', () => {
+  it('POST-MLDSA87-VERIFY is ACVP ML-DSA-sigVer-FIPS204 tcId 70, byte for byte, with its public key in SubjectPublicKeyInfo form', () => {
+    const c = sigVerCases().find((x) => x.tcId === 70)!
+    expect(c).toMatchObject({ level: 87, passed: true })
+    const v = KAT.mldsa87
+    expect(hex(v.spki)).toBe(spki(87, c.pk).toString('hex'))
+    expect(hex(v.msg)).toBe(c.message.toString('hex'))
+    expect(hex(v.ctx)).toBe(c.context.toString('hex'))
+    expect(hex(v.sig)).toBe(c.signature.toString('hex'))
+  })
+
+  it('POST-SLHDSA-VERIFY is ACVP SLH-DSA-sigVer-FIPS205 tcId 309, byte for byte, with its public key in SubjectPublicKeyInfo form', () => {
+    const c = slhSigVerCases().find((x) => x.tcId === 309)!
+    expect(c.passed).toBe(true)
+    const v = KAT.slhdsa
+    expect(hex(v.spki)).toBe(slhSpki(c.pk).toString('hex'))
     expect(hex(v.msg)).toBe(c.message.toString('hex'))
     expect(hex(v.ctx)).toBe(c.context.toString('hex'))
     expect(hex(v.sig)).toBe(c.signature.toString('hex'))

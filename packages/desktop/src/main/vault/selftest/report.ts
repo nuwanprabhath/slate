@@ -39,8 +39,8 @@ function moduleLines(s: NativeStatus | null): string[] {
   ]
 }
 
-/** Checks of services that run outside the FIPS boundary (ML-DSA, PQ-A4): the report says so. */
-export const OUTSIDE_BOUNDARY: ReadonlySet<KatId> = new Set<KatId>(['POST-MLDSA-VERIFY'])
+/** Checks of services that run outside the FIPS boundary (ML-DSA, SLH-DSA): the report says so. */
+export const OUTSIDE_BOUNDARY: ReadonlySet<KatId> = new Set<KatId>(['POST-MLDSA-VERIFY', 'POST-MLDSA87-VERIFY', 'POST-SLHDSA-VERIFY'])
 
 export function diagnosticReport(i: ReportInput): string {
   const text = [
