@@ -76,7 +76,7 @@ export function loadersReadShallowHistory(): boolean {
       text.insert(1, 'b')
       doc.commit()
       const snapshot = doc.export({ mode: 'shallow-snapshot', frontiers: doc.oplogFrontiers() })
-      const from = doc.oplogVersion()
+      const from = h.own(doc.oplogVersion())
       text.insert(2, 'c')
       doc.commit()
       return { shallow: snapshot, edit: doc.export({ mode: 'update', from }) }

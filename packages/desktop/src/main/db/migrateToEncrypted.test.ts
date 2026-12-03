@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -95,6 +95,17 @@ describe('holdExclusive', () => {
 })
 
 describe('copyAndEncrypt', () => {
+  it('frees each document it loads to verify the copy (Loro gives its heap back only on free)', () => {
+    const free = vi.spyOn(LoroDoc.prototype, 'free')
+    try {
+      copyAndEncrypt({ plainFile, outFile, key, blobsDir })
+      // One document per doc id in the copy: the page and the notebook.
+      expect(free.mock.calls.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      free.mockRestore()
+    }
+  })
+
   it('produces an encrypted copy with every row, doc and image, and leaves the plaintext alone', () => {
     const before = plainContents()
     const report = copyAndEncrypt({ plainFile, outFile, key, blobsDir })

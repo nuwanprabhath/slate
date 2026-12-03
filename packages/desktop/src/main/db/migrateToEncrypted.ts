@@ -179,6 +179,8 @@ function verify(copy: Database.Database, plain: Database.Database, images: numbe
       for (const part of parts) doc.import(new Uint8Array(part.data))
     } catch (err) {
       throw new MigrationVerifyFailed(`${docId} does not load (${err instanceof Error ? err.message : String(err)})`)
+    } finally {
+      doc.free()
     }
   }
   const stored = rowCount(copy, 'blob_data')
