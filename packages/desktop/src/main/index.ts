@@ -380,6 +380,8 @@ void app.whenReady().then(async () => {
       const run = compactNotes({
         busy,
         migrating: () => vault.state === 'migrating',
+        // A lock that already began (`locking`) must not find services reopened behind it; one asked later waits (lock).
+        notesOpen: () => notes(),
         services,
         dbFile: () => currentDbFile,
         flush: () => flushWindows(),

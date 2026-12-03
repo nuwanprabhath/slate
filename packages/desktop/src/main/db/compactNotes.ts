@@ -1,6 +1,6 @@
 // Compacting the open notes (GDPR-04): the app's own connections close in closeOpenServices' order, the file is
 // rewritten by compactDatabase, and the services reopen on it, whatever happened in between.
-import type { KeyRing } from '../vault/keyring'
+import { Locked, type KeyRing } from '../vault/keyring'
 import type { VaultBusy } from '../vault/busy'
 import { closeOpenServices, type Services } from '../services'
 import type { SyncService } from '../sync/syncService'
@@ -22,6 +22,11 @@ export interface CompactNotesDeps {
   busy: Pick<VaultBusy, 'running' | 'run'>
   /** An unfinished migration waits for the person (vault state `migrating`). */
   migrating: () => boolean
+  /**
+   * False once a lock has begun (vault state `locking`) or the notes are closed. runLock closes the services it read
+   * before awaiting the windows' flush, so services a compaction reopened in that wait would outlive the lock.
+   */
+  notesOpen: () => boolean
   services: () => OpenNotes
   dbFile: () => string
   /** The windows' pending writes, before anything closes. */
@@ -36,13 +41,15 @@ export interface CompactNotesDeps {
 }
 
 /**
- * Closes the notes, compacts the database and reopens it. Refused (nothing closed) during a vault change or with too
- * little disk. A pause someone holds on sync (`pause`) is held again on the reopened service before it starts.
+ * Closes the notes, compacts the database and reopens it. Refused (nothing closed) during a vault change, once a lock
+ * began, or with too little disk. A pause someone holds on sync (`pause`) is held again on the reopened service before it starts.
  */
 export async function compactNotes(deps: CompactNotesDeps): Promise<{ before: number; after: number }> {
   if (deps.migrating() || deps.busy.running) throw new CompactWhileMigrating()
+  if (!deps.notesOpen()) throw new Locked()
   return deps.busy.run(async () => {
     if (deps.migrating()) throw new CompactWhileMigrating()
+    if (!deps.notesOpen()) throw new Locked()
     const svc = deps.services()
     const file = deps.dbFile()
     checkCompactionSpace(file, deps.freeBytes)
