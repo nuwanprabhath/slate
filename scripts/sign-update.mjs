@@ -84,9 +84,12 @@ function privateKeyFrom(variable, type) {
   return key
 }
 
+// The child inherits the environment: without this, all four private keys would reach it there, not just the one on stdin.
+const opensslEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('SLATE_UPDATE_SIGNING_KEY')))
+
 /** The OpenSSL command, run with an argument array; `input` (a private key, when there is one) goes on stdin. */
 function openssl(cli, argv, input) {
-  const r = spawnSync(cli, argv, { input: input ?? '', maxBuffer: 1024 * 1024 })
+  const r = spawnSync(cli, argv, { input: input ?? '', maxBuffer: 1024 * 1024, env: opensslEnv })
   return r.error ? { status: -1, stdout: Buffer.alloc(0), stderr: Buffer.from(r.error.message) } : r
 }
 
