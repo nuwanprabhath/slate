@@ -6,6 +6,10 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-03
+
+Post-quantum update signatures that rest on three kinds of maths, a purge that really shrinks the database, the sync memory leak the nightly found, and Dependabot's minor updates (loro-crdt 1.18, Electron 45.4.1, TipTap 3.35).
+
 ### Security
 
 - Updates are now signed three ways, and all three must verify: ML-DSA-87 (raised from ML-DSA-65), SLH-DSA-SHA2-256s,
@@ -39,6 +43,18 @@ All notable changes to Slate are recorded here. The format follows
   and Loro's memory never shrinks, so a long-running app kept growing and a remote serving erased-page snapshots
   could exhaust it. Sync now frees what it loads (found by the nightly fuzz soak, which ran out of memory after
   about 36,000 runs).
+- A purge that reached its database rewrite just as the vault began to lock (an idle or screen lock while the purge
+  waited on sync) reopened the notes behind the lock: the vault showed as locked with the database still open, and
+  the next unlock failed. Compaction now refuses once a lock has begun (blast radius).
+- Turning on encryption after a crash during a purge could leave the half-made plaintext copy of the database, or
+  the replaced one still holding deleted text, beside the new vault. Both are now scrubbed and removed with the
+  plaintext database (security review, Medium).
+- Encrypting existing notes and the erase check loaded Loro documents they never freed, so memory grew with the
+  number of pages (architecture drift).
+- The purge result line said "1 temporary folders" and "0 KB smaller"; it now counts in the singular for one and
+  says the database was rewritten when it freed under 1 KB.
+- The update signer handed every private signing key to the OpenSSL command it can fall back to for SLH-DSA; that
+  command now gets none of them (release tooling only; the release job signs in Node; security review, Medium).
 
 ## [0.8.2] - 2026-11-28
 
