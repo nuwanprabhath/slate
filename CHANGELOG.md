@@ -16,6 +16,8 @@ All notable changes to Slate are recorded here. The format follows
   in tar 8, which node-gyp cannot use yet: node-gyp 12 and 13 call tar 7's streaming extract, so with tar 8 forced in,
   downloading the Node and Electron headers fails ("extract needs input or file"). tar stays on 7 until node-gyp moves
   to tar 8.
+- Test tooling only: happy-dom's ws moves from 8.22.0 to 8.23.0 (memory exhaustion through automatic pong replies,
+  GHSA-37g9-w4hg-h9qr).
 
 ## [0.9.0] - 2026-12-03
 
