@@ -87,7 +87,7 @@ convert).
 
 Other failure causes: `POST-MODULE-LOAD` (the module could not be loaded), `POST-TIMEOUT` (the run overran its
 budget), `POST-HARDEN` (the process could not make itself non-dumpable). Tests: T-POST-01 to T-POST-13 (see
-[`traceability.yaml`](traceability.yaml)).
+[`traceability.yaml`](traceability.yaml)); the two v3 checks: T-PQ-V3-06 (`post.test.ts`, `post.mutation.test.ts`).
 
 ## 5. Error state
 

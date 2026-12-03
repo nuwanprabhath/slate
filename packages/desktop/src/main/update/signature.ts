@@ -81,7 +81,7 @@ const PQ3_SIG_VERSION = 3
 const MAX_SIG_BYTES = 4096
 /** A v2 file carries a 3309-byte ML-DSA-65 signature in base64 (4412 characters). */
 const MAX_PQ_SIG_BYTES = 16 * 1024
-/** A v3 file carries 4627 bytes of ML-DSA-87 and 29792 of SLH-DSA in base64 (about 46 KiB in all). */
+/** A v3 file carries 4627 bytes of ML-DSA-87 and 29792 of SLH-DSA in base64 (about 45 KiB in all). */
 const MAX_PQ3_SIG_BYTES = 64 * 1024
 const ED25519_SIG_BYTES = 64
 const MLDSA65_SIG_BYTES = 3309
