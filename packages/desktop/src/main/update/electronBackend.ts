@@ -16,7 +16,7 @@ import { sameRelease, type VerifiedRelease } from './verifier'
 import { assetUrl } from './versions'
 
 type RunFn = (file: string, args: string[]) => Promise<unknown>
-/** Feeds are a few KiB and signature files at most a few tens of KiB (a v3 file is about 46 KiB). */
+/** Feeds are a few KiB and signature files at most a few tens of KiB (a v3 file is about 45 KiB). */
 const MAX_ASSET_BYTES = 1024 * 1024
 const execFileAsync = promisify(execFile)
 

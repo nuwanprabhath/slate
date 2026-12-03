@@ -569,7 +569,6 @@ export interface CompactOptions {
   key: KeyHandle | null
   /** For tests: the free bytes on the disk holding `dir`. */
   freeBytes?: (dir: string) => number
-  /** Test seam: runs after each step. */
   afterStep?: (step: CompactStep) => void
 }
 
@@ -589,9 +588,8 @@ export function checkCompactionSpace(file: string, freeBytes: (dir: string) => n
  * Rewrites the database as a fresh file without its free pages (GDPR-04): what VACUUM would do, which the module's
  * authorizer refuses (it attaches). Every row is read through a held, exclusive connection and inserted, by literal
  * statements, into a new file that DocStore's migrations gave the same schema, keyed with the same handle when
- * encrypted, so the copy is ciphertext from its first page and opens with nothing but the original's key. No SQL
- * attaches or exports anything, so the authorizer is not asked to allow more than it does. The copy is verified, then swapped
- * in by one rename, after a second link to the old file is made so it can be zeroed once replaced. Nothing else may
+ * encrypted, so the copy is ciphertext from its first page and opens with nothing but the original's key. The copy
+ * is verified, then swapped in by one rename, after a second link to the old file is made so it can be zeroed once replaced. Nothing else may
  * have the notes open (the caller closes the app's own connections). Returns the sizes before and after, in bytes.
  */
 export function compactDatabase(opts: CompactOptions): { before: number; after: number } {

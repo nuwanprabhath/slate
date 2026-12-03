@@ -23,7 +23,6 @@ export interface CompactNotesDeps {
   /** An unfinished migration waits for the person (vault state `migrating`). */
   migrating: () => boolean
   services: () => OpenNotes
-  /** The database the open services use. */
   dbFile: () => string
   /** The windows' pending writes, before anything closes. */
   flush: () => Promise<void>
