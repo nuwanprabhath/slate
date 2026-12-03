@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import fc from 'fast-check'
 import { vi } from 'vitest'
-import { PageDoc } from '@slate/core'
+import { PageDoc, withHandles } from '@slate/core'
 import { SyncAborted, SyncEngine } from '../src/engine'
 import type { SyncReport } from '../src/types'
 import { FAULT_KINDS, faultyDrive, type CallFault, type DeltaFault, type FaultKind, type FaultPlan, type FaultyDrive, type HangKind } from './faultyDrive'
@@ -223,24 +223,27 @@ async function playActions(s: Scenario): Promise<Outcome> {
   }
 }
 
+/** Every doc and handle a check reads is freed when it ends: a fuzz property verifies thousands of runs in one task. */
 export function verify(devices: Dev[], edited: Edited): void {
-  const [first, ...rest] = devices as [Dev, ...Dev[]]
-  for (const docId of [PAGE, NOTEBOOK]) {
-    const expected = first.local.doc(docId).toJSON()
-    for (const d of rest) if (!isDeepStrictEqual(d.local.doc(docId).toJSON(), expected)) throw new Error(`${d.id} and ${first.id} hold different ${docId}`)
-  }
-  for (const d of devices) {
-    const notes = d.local.doc(NOTEBOOK).getMap('pages')
-    const lostNotes = edited.notes.filter((n) => notes.get(n) === undefined)
-    if (lostNotes.length > 0) throw new Error(`${d.id} lost notebook edits ${lostNotes.join(',')}`)
-    const page = new PageDoc(d.local.doc(PAGE))
-    const present = new Set(page.listBoxes().map((b) => b.id))
-    for (const [id, tokens] of edited.boxes) {
-      if (edited.deleted.has(id)) continue
-      if (!present.has(id)) throw new Error(`${d.id} lost box ${id}`)
-      const text = boxText(page, id) ?? ''
-      const lost = tokens.filter((t) => !text.includes(t))
-      if (lost.length > 0) throw new Error(`${d.id} lost text ${JSON.stringify(lost)} of box ${id}`)
+  withHandles((h) => {
+    const [first, ...rest] = devices as [Dev, ...Dev[]]
+    for (const docId of [PAGE, NOTEBOOK]) {
+      const expected = h.own(first.local.doc(docId)).toJSON()
+      for (const d of rest) if (!isDeepStrictEqual(h.own(d.local.doc(docId)).toJSON(), expected)) throw new Error(`${d.id} and ${first.id} hold different ${docId}`)
     }
-  }
+    for (const d of devices) {
+      const notes = h.own(h.own(d.local.doc(NOTEBOOK)).getMap('pages'))
+      const lostNotes = edited.notes.filter((n) => h.own(notes.get(n)) === undefined)
+      if (lostNotes.length > 0) throw new Error(`${d.id} lost notebook edits ${lostNotes.join(',')}`)
+      const page = new PageDoc(h.own(d.local.doc(PAGE)))
+      const present = new Set(page.listBoxes().map((b) => b.id))
+      for (const [id, tokens] of edited.boxes) {
+        if (edited.deleted.has(id)) continue
+        if (!present.has(id)) throw new Error(`${d.id} lost box ${id}`)
+        const text = boxText(page, id) ?? ''
+        const lost = tokens.filter((t) => !text.includes(t))
+        if (lost.length > 0) throw new Error(`${d.id} lost text ${JSON.stringify(lost)} of box ${id}`)
+      }
+    }
+  })
 }

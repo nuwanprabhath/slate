@@ -1,5 +1,5 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, VersionVector } from 'loro-crdt'
-import { importParts, PageDoc, withHandles, writeContent } from '@slate/core'
+import { importParts, PageDoc, withHandles, writeContent, type Handles } from '@slate/core'
 import type { ConflictRecord, LocalStore } from '../src/types'
 
 export type MemoryLocal = LocalStore & {
@@ -144,27 +144,29 @@ export function addTextBox(page: PageDoc, text: string, at = { x: 0, y: 0 }): st
   return id
 }
 
-/** The first paragraph's text container of a box written by `addTextBox`. */
-function firstText(page: PageDoc, boxId: string): LoroText | undefined {
-  const children = page.contentMap(boxId)?.get('children')
-  const para = children instanceof LoroList ? children.get(0) : undefined
-  const inner = para instanceof LoroMap ? para.get('children') : undefined
-  const text = inner instanceof LoroList ? inner.get(0) : undefined
+/** The first paragraph's text container of a box written by `addTextBox`, owned by the caller's scope. */
+function firstText(h: Handles, page: PageDoc, boxId: string): LoroText | undefined {
+  const children = h.own(h.own(page.contentMap(boxId))?.get('children'))
+  const para = children instanceof LoroList ? h.own(children.get(0)) : undefined
+  const inner = para instanceof LoroMap ? h.own(para.get('children')) : undefined
+  const text = inner instanceof LoroList ? h.own(inner.get(0)) : undefined
   return text instanceof LoroText ? text : undefined
 }
 
 export function appendText(page: PageDoc, boxId: string, text: string): void {
-  const t = firstText(page, boxId)
-  if (!t) return
-  t.insert(t.length, text)
-  page.doc.commit()
+  withHandles((h) => {
+    const t = firstText(h, page, boxId)
+    if (!t) return
+    t.insert(t.length, text)
+    page.doc.commit()
+  })
 }
 
 export function boxText(page: PageDoc, boxId: string): string | undefined {
-  return firstText(page, boxId)?.toString()
+  return withHandles((h) => firstText(h, page, boxId)?.toString())
 }
 
 export function deleteText(page: PageDoc, boxId: string, at: number, length: number): void {
-  firstText(page, boxId)?.delete(at, length)
+  withHandles((h) => firstText(h, page, boxId)?.delete(at, length))
   page.doc.commit()
 }
