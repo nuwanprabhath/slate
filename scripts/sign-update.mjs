@@ -94,6 +94,15 @@ function openssl(cli, argv, input) {
 }
 
 /**
+ * Runs the OpenSSL command with the private key on a real pipe as its standard input. Node hands a child a socket for
+ * `input`, and Linux refuses to open a socket through /dev/stdin (macOS does not), so a shell pipeline from `cat`
+ * gives OpenSSL a pipe(2) instead. The command and its arguments are positional parameters, never shell text.
+ */
+function opensslKeyOnPipe(cli, argv, pem) {
+  return openssl('/bin/sh', ['-c', 'cat | "$0" "$@"', cli, ...argv], pem)
+}
+
+/**
  * The SLH-DSA-SHA2-256s signer: node:crypto where it can, else the OpenSSL command in SLATE_OPENSSL. Either way it
  * proves before the first real signature that it signs with this key and honours the context.
  */
@@ -120,7 +129,7 @@ function slhdsaSigner() {
   const signWith = (message, context) => {
     const msgFile = join(workDir(), `message-${n++}`)
     writeFileSync(msgFile, message)
-    const r = openssl(cli, ['pkeyutl', '-sign', '-rawin', '-inkey', '/dev/stdin', '-in', msgFile, '-pkeyopt', `context-string:${context}`], pem)
+    const r = opensslKeyOnPipe(cli, ['pkeyutl', '-sign', '-rawin', '-inkey', '/dev/stdin', '-in', msgFile, '-pkeyopt', `context-string:${context}`], pem)
     if (r.status !== 0) fail(`${cli} could not sign with SLH-DSA: ${r.stderr.toString().trim()}`)
     return { sig: Buffer.from(r.stdout), msgFile }
   }
