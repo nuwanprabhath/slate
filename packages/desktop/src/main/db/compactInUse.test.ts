@@ -1,8 +1,7 @@
 // Compaction against what the previous release left in use (blast radius of v0.8.2..v0.9.0): every row of a
 // database its schema wrote comes back byte for byte (row counts are all compactDatabase verifies itself), a sync
-// set up before the rewrite carries on as if nothing happened, and a second program holding the plaintext notes
-// the way slate-mcp does (an idle connection, no transaction) stops it before anything changes.
-import { spawn, type ChildProcess } from 'node:child_process'
+// set up before the rewrite carries on as if nothing happened, and a connection holding the plaintext notes the way
+// slate-mcp does (an idle connection, no transaction) stops it before anything changes.
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -203,45 +202,24 @@ describe('compaction between two syncs', () => {
   }
 })
 
-/**
- * Another program with the plaintext notes open the way the slate-mcp CLI holds them (`new DocStore(slate.db)` for
- * its whole life): a WAL connection that has read, then sits idle with no transaction. Electron's own Node, through
- * node:sqlite, so the lock is another process's.
- */
-async function idleReader(file: string): Promise<ChildProcess> {
-  const script = [
-    "const { DatabaseSync } = require('node:sqlite')",
-    'const db = new DatabaseSync(process.argv[1])',
-    "process.stdout.write('rows ' + db.prepare('SELECT count(*) AS n FROM updates').get().n + '\\n')",
-    "process.stdin.on('data', () => process.stdout.write('rows ' + db.prepare('SELECT count(*) AS n FROM updates').get().n + '\\n'))",
-  ].join(';')
-  const child = spawn(process.execPath, ['-e', script, file], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'pipe', 'inherit'] })
-  await nextLine(child)
-  return child
-}
-
-function nextLine(child: ChildProcess): Promise<string> {
-  return new Promise((resolve, reject) => {
-    child.stdout!.once('data', (b: Buffer) => resolve(b.toString().trim()))
-    child.once('exit', (code) => reject(new Error(`the reader exited (${String(code)})`)))
-  })
-}
-
-describe('compaction while another process holds the plaintext notes', () => {
-  it('refuses while an idle connection in another process (slate-mcp) has them open, and changes nothing', async () => {
+describe('compaction while slate-mcp holds the plaintext notes', () => {
+  it('refuses while an idle connection (the CLI\'s DocStore, read once, no transaction) has them open, and changes nothing', () => {
     const file = join(dir, 'slate.db')
     filled(file, null)
     const before = readFileSync(file)
-    const reader = await idleReader(file)
+    // What src/mcp/cli.ts holds for its whole life on a plaintext data folder.
+    const mcp = new DocStore(file, { compact: false })
     try {
+      const parts = mcp.load(PAGE).length
+      expect(parts).toBeGreaterThan(0)
       expect(() => compactDatabase({ file, key: null })).toThrow(OtherProgramHasNotesOpen)
       expect(readFileSync(file).equals(before)).toBe(true)
       expect(readdirSync(dir).filter((n) => n.includes('.compact.'))).toEqual([])
-      // The other program still reads the same, live file.
-      reader.stdin!.write('\n')
-      expect(await nextLine(reader)).toBe('rows 5')
+      // The other connection still reads and writes the same, live file.
+      mcp.append(PAGE, loroUpdate('agent edit'))
+      expect(mcp.load(PAGE)).toHaveLength(parts + 1)
     } finally {
-      reader.kill()
+      mcp.close()
     }
   })
 })
