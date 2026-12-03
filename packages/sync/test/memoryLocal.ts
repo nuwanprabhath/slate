@@ -1,5 +1,5 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, VersionVector } from 'loro-crdt'
-import { importParts, PageDoc, writeContent } from '@slate/core'
+import { importParts, PageDoc, withHandles, writeContent } from '@slate/core'
 import type { ConflictRecord, LocalStore } from '../src/types'
 
 export type MemoryLocal = LocalStore & {
@@ -64,7 +64,7 @@ export function memoryLocal(opts: { canReplace?: boolean } = {}): MemoryLocal {
             const doc = new LoroDoc()
             try {
               importParts(doc, docs.get(docId) ?? [])
-              const cmp = doc.oplogVersion().compare(VersionVector.decode(covers))
+              const cmp = withHandles((h) => h.own(doc.oplogVersion()).compare(h.own(VersionVector.decode(covers))))
               if (cmp === undefined || cmp > 0) return false
             } finally {
               doc.free()
@@ -121,18 +121,25 @@ export function memoryLocal(opts: { canReplace?: boolean } = {}): MemoryLocal {
  */
 export function editPage<T>(local: MemoryLocal, docId: string, fn: (page: PageDoc) => T, peer?: bigint): T {
   const doc = local.doc(docId)
-  if (peer !== undefined) doc.setPeerId(peer)
-  const before = doc.oplogVersion()
-  const result = fn(new PageDoc(doc))
-  doc.commit()
-  const update = doc.export({ mode: 'update', from: before })
-  if (doc.oplogVersion().compare(before) !== 0) local.appendLocal(docId, update)
-  return result
+  try {
+    if (peer !== undefined) doc.setPeerId(peer)
+    return withHandles((h) => {
+      const before = h.own(doc.oplogVersion())
+      const result = fn(new PageDoc(doc))
+      doc.commit()
+      const update = doc.export({ mode: 'update', from: before })
+      if (h.own(doc.oplogVersion()).compare(before) !== 0) local.appendLocal(docId, update)
+      return result
+    })
+  } finally {
+    // A fuzz property edits a fresh device every run, and Loro's heap never gives back what waits for a collection.
+    doc.free()
+  }
 }
 
 export function addTextBox(page: PageDoc, text: string, at = { x: 0, y: 0 }): string {
   const id = page.addBox({ ...at, width: 200 })
-  writeContent(page.contentMap(id)!, [{ type: 'paragraph', content: [{ type: 'text', text }] }])
+  withHandles((h) => writeContent(h.own(page.contentMap(id))!, [{ type: 'paragraph', content: [{ type: 'text', text }] }]))
   page.doc.commit()
   return id
 }

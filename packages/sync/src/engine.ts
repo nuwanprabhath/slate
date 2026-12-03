@@ -137,6 +137,9 @@ const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resol
 
 const versionMap = (vv: VersionVector) => vv.toJSON() as Map<string, number>
 
+/** The bytes of a version Loro just handed out, which is then freed. */
+const encoded = (vv: VersionVector): Uint8Array => withHandles((h) => h.own(vv).encode())
+
 /** True when `vv` holds an op `base` does not. */
 function ahead(vv: VersionVector, base: VersionVector): boolean {
   for (const [peer, counter] of versionMap(vv)) if (counter > (versionMap(base).get(peer) ?? 0)) return true
@@ -218,7 +221,7 @@ export class SyncEngine {
     try {
       // Every write below (uploads and removals alike) comes after this.
       await this.beforeUpload?.()
-      const pushedAt = new Map<string, VersionVector>()
+      const pushedAt = new Map<string, Uint8Array>()
       this.forgotten = false
       this.olderDevices = undefined
       const changed = await this.changedDocs()
@@ -332,23 +335,36 @@ export class SyncEngine {
     if (message !== '') await this.local.notify(message)
   }
 
-  /** Returns the doc version it considered, or null for an erased doc that waits for older devices to update. */
-  private async pushDoc(docId: string, counts: Counts): Promise<VersionVector | null> {
+  /**
+   * Returns the doc version it considered, encoded, or null for an erased doc that waits for older devices to update.
+   * Frees the doc and versions it loaded: Loro's heap never shrinks, so what waits for a collection is kept for good.
+   */
+  private async pushDoc(docId: string, counts: Counts): Promise<Uint8Array | null> {
     await this.removeStale(docId)
     const doc = await this.load(docId)
     const pushed = await this.pushedVersion(docId)
     const version = doc.oplogVersion()
-    if (!ahead(version, pushed)) return version
+    try {
+      return await this.pushLoaded(docId, doc, pushed, version, counts)
+    } finally {
+      version.free()
+      pushed.free()
+      doc.free()
+    }
+  }
+
+  private async pushLoaded(docId: string, doc: LoroDoc, pushed: VersionVector, version: VersionVector, counts: Counts): Promise<Uint8Array | null> {
+    if (!ahead(version, pushed)) return version.encode()
 
     const seq = Number((await this.local.getMeta(META.seq(docId))) ?? 0) + 1
-    if (doc.isShallow() && ahead(doc.shallowSinceVV(), pushed)) {
+    if (doc.isShallow() && withHandles((h) => ahead(h.own(doc.shallowSinceVV()), pushed))) {
       if ((await this.readOlderDevices()).length > 0) return null
       // The history was erased (GDPR-04) past what was pushed: no update from `pushed` can be made any more, so the
       // doc goes up whole, as the snapshot that replaces this device's files for it.
       await this.compact(docId, doc, seq, await this.jsonMeta<string[]>(META.chunks(docId), []))
       await this.local.setBytesMeta(META.pushed(docId), version.encode())
       counts.pushed++
-      return version
+      return version.encode()
     }
     const path = chunkPath(docId, this.deviceId, seq)
     await this.transfer(() => this.remote.upload(path, doc.export({ mode: 'update', from: pushed }), this.signal))
@@ -359,7 +375,7 @@ export class SyncEngine {
     counts.pushed++
 
     if (chunks.length > this.compactAfter) await this.compact(docId, doc, seq + 1, chunks)
-    return version
+    return version.encode()
   }
 
   /**
@@ -403,7 +419,7 @@ export class SyncEngine {
    */
   async forgetPushed(): Promise<void> {
     this.forgotten = true
-    for (const docId of await this.local.docIds()) await this.local.setBytesMeta(META.pushed(docId), new VersionVector(null).encode())
+    for (const docId of await this.local.docIds()) await this.local.setBytesMeta(META.pushed(docId), encoded(new VersionVector(null)))
     await this.local.setMeta(META.changed, '')
   }
 
@@ -435,16 +451,19 @@ export class SyncEngine {
     const baseBytes = await this.local.getBytesMeta(META.base(docId))
     if (baseBytes && doc.isShallow()) {
       // A base from before the history was erased reads as the shallow point: every edit since is "mine".
-      const base = VersionVector.decode(baseBytes)
-      const at = ahead(doc.shallowSinceVV(), base) ? doc.shallowSinceFrontiers() : doc.vvToFrontiers(base)
+      const at = withHandles((h) => {
+        const base = h.own(VersionVector.decode(baseBytes))
+        return ahead(h.own(doc.shallowSinceVV()), base) ? doc.shallowSinceFrontiers() : doc.vvToFrontiers(base)
+      })
       state.localEdited = boxesChangedSince(doc, at).contentEdited
       state.base = at
     } else if (baseBytes) {
-      const base = VersionVector.decode(baseBytes)
-      const at = doc.vvToFrontiers(base)
-      const local = doc.export({ mode: 'update', from: base })
-      state.localEdited = withHandles((h) => boxesTouched(h.own(doc.forkAt(at)), local).contentEdited)
-      state.base = at
+      state.localEdited = withHandles((h) => {
+        const base = h.own(VersionVector.decode(baseBytes))
+        const at = doc.vvToFrontiers(base)
+        state.base = at
+        return boxesTouched(h.own(doc.forkAt(at)), doc.export({ mode: 'update', from: base })).contentEdited
+      })
     }
     return state
   }
@@ -473,13 +492,13 @@ export class SyncEngine {
     return withHandles((h) => {
       if (state.doc.isShallow()) {
         // No fork at `base` to import into: the version holding `base` and this pull's remote ops is checked out instead.
-        const vv = new Map(versionMap(state.doc.frontiersToVV(base)))
+        const vv = new Map(versionMap(h.own(state.doc.frontiersToVV(base))))
         for (const bytes of state.remote) {
           const meta = decodeImportBlobMeta(bytes, false)
           for (const [peer, counter] of versionMap(h.own(meta.partialEndVersionVector))) vv.set(peer, Math.max(counter, vv.get(peer) ?? 0))
           h.own(meta.partialStartVersionVector)
         }
-        const at = state.doc.vvToFrontiers(VersionVector.parseJSON(vv as Map<`${number}`, number>))
+        const at = state.doc.vvToFrontiers(h.own(VersionVector.parseJSON(vv as Map<`${number}`, number>)))
         const remoteOnly = h.own(state.doc.fork())
         remoteOnly.checkout(at)
         return new Map([...state.conflicts.keys()].map((boxId) => [boxId, boxMarkdown(remoteOnly, boxId)]))
@@ -515,115 +534,125 @@ export class SyncEngine {
       if (box.private) page.updateBox(id, { private: true })
     }
     state.doc.commit()
-    await this.local.appendRemote(docId, state.doc.export({ mode: 'update', from }))
+    const update = state.doc.export({ mode: 'update', from })
+    from.free()
+    await this.local.appendRemote(docId, update)
     for (let i = 0; i < missing.length; i++) await this.local.notify(RESTORED_MESSAGE)
   }
 
   /** `changedSeq` is the cursor to store once the docs in `pushedAt` have had their `base` moved. */
-  private async pull(counts: Counts, pushedAt: Map<string, VersionVector>, changedSeq: number): Promise<void> {
+  private async pull(counts: Counts, pushedAt: Map<string, Uint8Array>, changedSeq: number): Promise<void> {
     const cursor = (await this.local.getMeta(META.cursor)) ?? null
     const page = await this.transfer(() => this.remote.delta(cursor, this.signal))
     const states = new Map<string, PullState>()
-    const ownDeleted = new Set<string>()
-    const ownPresent = new Set<string>()
-    let unverified = 0
-    const erasedHere = new Set<string>()
-    // Snapshots first: an erased history's snapshot must be a doc's first row, before the chunks built on it.
-    const items = [...page.items].sort((x, y) => Number(!x.path.includes('/snapshot-')) - Number(!y.path.includes('/snapshot-')))
-    for (const item of items) {
-      if (!item.isFile) continue
-      const parsed = parseRemotePath(item.path)
-      if (parsed.kind !== 'chunk' && parsed.kind !== 'snapshot') continue
-      if (parsed.deviceId === this.deviceId) {
-        ;(item.deleted ? ownDeleted : ownPresent).add(item.path)
-        continue
-      }
-      if (item.deleted || (await this.local.seen(item.id, item.eTag))) continue
-      // A remote names folders, so it could name a document Slate never made; that file is refused unfetched
-      // and counted in the notice, and the rest of the listing still syncs.
-      if (!isDocId(parsed.docId) || (item.size !== undefined && item.size > MAX_FILE_BYTES)) {
-        await this.local.markSeen(item.id, item.eTag)
-        unverified++
-        continue
-      }
-      let bytes: Uint8Array
-      try {
-        bytes = await this.transfer(() => this.remote.download(item.path, this.signal))
-      } catch (err) {
-        // Compacted away since the listing; the snapshot that replaced it is in this delta too.
-        if ((err as { status?: unknown }).status === 404) continue
-        if ((err as { unverifiable?: unknown }).unverifiable === true) {
+    try {
+      const ownDeleted = new Set<string>()
+      const ownPresent = new Set<string>()
+      let unverified = 0
+      const erasedHere = new Set<string>()
+      // Snapshots first: an erased history's snapshot must be a doc's first row, before the chunks built on it.
+      const items = [...page.items].sort((x, y) => Number(!x.path.includes('/snapshot-')) - Number(!y.path.includes('/snapshot-')))
+      for (const item of items) {
+        if (!item.isFile) continue
+        const parsed = parseRemotePath(item.path)
+        if (parsed.kind !== 'chunk' && parsed.kind !== 'snapshot') continue
+        if (parsed.deviceId === this.deviceId) {
+          ;(item.deleted ? ownDeleted : ownPresent).add(item.path)
+          continue
+        }
+        if (item.deleted || (await this.local.seen(item.id, item.eTag))) continue
+        // A remote names folders, so it could name a document Slate never made; that file is refused unfetched
+        // and counted in the notice, and the rest of the listing still syncs.
+        if (!isDocId(parsed.docId) || (item.size !== undefined && item.size > MAX_FILE_BYTES)) {
           await this.local.markSeen(item.id, item.eTag)
           unverified++
           continue
         }
-        throw err
-      }
-      let state = states.get(parsed.docId)
-      if (!state) {
-        state = await this.pullState(parsed.docId)
-        states.set(parsed.docId, state)
-      }
-      const shallow = parsed.kind === 'snapshot' && !state.empty ? shallowRange(bytes) : null
-      if (shallow) {
-        let outcome: 'taken' | 'kept' | 'unreadable'
+        let bytes: Uint8Array
         try {
-          outcome = await this.takeErased(parsed.docId, state, bytes, shallow, parsed.deviceId, counts)
-        } catch {
-          // The header read with its checksum unchecked: a damaged or hostile body throws here, and is skipped like
-          // any unverifiable file rather than failing this and every later run on it.
-          outcome = 'unreadable'
-        } finally {
-          shallow.since.free()
-          shallow.end.free()
+          bytes = await this.transfer(() => this.remote.download(item.path, this.signal))
+        } catch (err) {
+          // Compacted away since the listing; the snapshot that replaced it is in this delta too.
+          if ((err as { status?: unknown }).status === 404) continue
+          if ((err as { unverifiable?: unknown }).unverifiable === true) {
+            await this.local.markSeen(item.id, item.eTag)
+            unverified++
+            continue
+          }
+          throw err
         }
-        await this.local.markSeen(item.id, item.eTag)
-        if (outcome === 'taken') counts.pulled++
-        if (outcome === 'unreadable') unverified++
-        continue
-      }
-      try {
-        this.detect(state, bytes, parsed.deviceId)
-        state.doc.import(bytes)
-      } catch {
-        await this.local.markSeen(item.id, item.eTag)
-        if (state.doc.isShallow() && shallowRange(bytes) === null && isLoroBlob(bytes)) {
-          // Another device's edit that builds on history erased here: it stays on that device, and is reported.
-          if (!erasedHere.has(parsed.docId)) await this.local.notify(ERASED_HERE_MESSAGE)
-          erasedHere.add(parsed.docId)
+        let state = states.get(parsed.docId)
+        if (!state) {
+          state = await this.pullState(parsed.docId)
+          states.set(parsed.docId, state)
+        }
+        const shallow = parsed.kind === 'snapshot' && !state.empty ? shallowRange(bytes) : null
+        if (shallow) {
+          let outcome: 'taken' | 'kept' | 'unreadable'
+          try {
+            outcome = await this.takeErased(parsed.docId, state, bytes, shallow, parsed.deviceId, counts)
+          } catch {
+            // The header read with its checksum unchecked: a damaged or hostile body throws here, and is skipped like
+            // any unverifiable file rather than failing this and every later run on it.
+            outcome = 'unreadable'
+          } finally {
+            shallow.since.free()
+            shallow.end.free()
+          }
+          await this.local.markSeen(item.id, item.eTag)
+          if (outcome === 'taken') counts.pulled++
+          if (outcome === 'unreadable') unverified++
           continue
         }
-        // Bytes that are not a Loro update (a hostile or damaged remote) are skipped like unverifiable ones.
-        unverified++
-        continue
+        try {
+          this.detect(state, bytes, parsed.deviceId)
+          state.doc.import(bytes)
+        } catch {
+          await this.local.markSeen(item.id, item.eTag)
+          if (state.doc.isShallow() && shallowRange(bytes) === null && isLoroBlob(bytes)) {
+            // Another device's edit that builds on history erased here: it stays on that device, and is reported.
+            if (!erasedHere.has(parsed.docId)) await this.local.notify(ERASED_HERE_MESSAGE)
+            erasedHere.add(parsed.docId)
+            continue
+          }
+          // Bytes that are not a Loro update (a hostile or damaged remote) are skipped like unverifiable ones.
+          unverified++
+          continue
+        }
+        state.empty = false
+        // Nothing edited here since the last sync: no conflict can arise, so nothing is kept for "theirs".
+        if (state.localEdited.size > 0) state.remote.push(bytes)
+        await this.local.appendRemote(parsed.docId, bytes)
+        await this.local.markSeen(item.id, item.eTag)
+        counts.pulled++
+        await yieldToEventLoop()
       }
-      state.empty = false
-      // Nothing edited here since the last sync: no conflict can arise, so nothing is kept for "theirs".
-      if (state.localEdited.size > 0) state.remote.push(bytes)
-      await this.local.appendRemote(parsed.docId, bytes)
-      await this.local.markSeen(item.id, item.eTag)
-      counts.pulled++
-      await yieldToEventLoop()
-    }
-    await this.local.setMeta(META.cursor, page.cursor)
-    for (const [docId, state] of states) {
-      await this.local.setBytesMeta(META.pushed(docId), this.afterPull(state).encode())
-      await this.local.setBytesMeta(META.base(docId), state.doc.oplogVersion().encode())
-      await this.settle(docId, state, counts)
-    }
-    for (const [docId, version] of pushedAt) {
-      if (states.has(docId)) continue
-      const bytes = version.encode()
-      const stored = await this.local.getBytesMeta(META.base(docId))
-      if (!stored || stored.length !== bytes.length || stored.some((b, i) => b !== bytes[i])) {
-        await this.local.setBytesMeta(META.base(docId), bytes)
+      await this.local.setMeta(META.cursor, page.cursor)
+      for (const [docId, state] of states) {
+        await this.local.setBytesMeta(META.pushed(docId), encoded(this.afterPull(state)))
+        await this.local.setBytesMeta(META.base(docId), encoded(state.doc.oplogVersion()))
+        await this.settle(docId, state, counts)
+      }
+      for (const [docId, bytes] of pushedAt) {
+        if (states.has(docId)) continue
+        const stored = await this.local.getBytesMeta(META.base(docId))
+        if (!stored || stored.length !== bytes.length || stored.some((b, i) => b !== bytes[i])) {
+          await this.local.setBytesMeta(META.base(docId), bytes)
+        }
+      }
+      // Not when the pushes landed: a run whose pull then threw would leave those docs out of every later `pushedAt`,
+      // and their pushed edits would stay "mine" however many syncs finished. Before `selfCheck`, which may reset it.
+      if (!this.forgotten) await this.local.setMeta(META.changed, String(changedSeq))
+      await this.selfCheck(ownDeleted, cursor === null ? ownPresent : undefined)
+      if (unverified > 0) await this.local.notify(unverifiedMessage(unverified))
+    } finally {
+      // Each doc this pull loaded, and the versions read with it: left to a collection, they stay in Loro's heap.
+      for (const state of states.values()) {
+        state.before.free()
+        state.pushed.free()
+        state.doc.free()
       }
     }
-    // Not when the pushes landed: a run whose pull then threw would leave those docs out of every later `pushedAt`,
-    // and their pushed edits would stay "mine" however many syncs finished. Before `selfCheck`, which may reset it.
-    if (!this.forgotten) await this.local.setMeta(META.changed, String(changedSeq))
-    await this.selfCheck(ownDeleted, cursor === null ? ownPresent : undefined)
-    if (unverified > 0) await this.local.notify(unverifiedMessage(unverified))
   }
 
   /**
@@ -642,12 +671,28 @@ export class SyncEngine {
     counts: Counts
   ): Promise<'taken' | 'kept'> {
     const before = state.doc.oplogVersion()
+    try {
+      return await this.takeErasedFrom(before, docId, state, bytes, range, device, counts)
+    } finally {
+      before.free()
+    }
+  }
+
+  private async takeErasedFrom(
+    before: VersionVector,
+    docId: string,
+    state: PullState,
+    bytes: Uint8Array,
+    range: { since: VersionVector; end: VersionVector },
+    device: string,
+    counts: Counts
+  ): Promise<'taken' | 'kept'> {
     if (!ahead(range.since, before) && withHandles((h) => importsCleanly(h.own(state.doc.fork()), bytes))) {
       this.detect(state, bytes, device)
       state.doc.import(bytes)
       if (state.localEdited.size > 0) state.remote.push(bytes)
       // As an update, not the snapshot: a shallow snapshot after other rows is not one every loader reads.
-      if (ahead(state.doc.oplogVersion(), before)) await this.local.appendRemote(docId, state.doc.export({ mode: 'update', from: before }))
+      if (withHandles((h) => ahead(h.own(state.doc.oplogVersion()), before))) await this.local.appendRemote(docId, state.doc.export({ mode: 'update', from: before }))
       return 'taken'
     }
     const adoptable = !ahead(before, range.end) && !state.pending && state.conflicts.size === 0 && state.restores.size === 0
@@ -656,6 +701,8 @@ export class SyncEngine {
       state.doc = new LoroDoc()
       state.doc.import(bytes)
       // Every op this device had is in the snapshot, which is on the remote: nothing of it is left to push.
+      state.before.free()
+      state.pushed.free()
       state.before = state.doc.oplogVersion()
       state.pushed = state.doc.oplogVersion()
       state.localEdited = new Set()
@@ -694,7 +741,7 @@ export class SyncEngine {
       const snapshot = await this.local.getMeta(META.snapshot(docId))
       const believed = [...(await this.jsonMeta<string[]>(META.chunks(docId), [])), ...(snapshot ? [snapshot] : [])]
       if (!believed.some((p) => deleted.has(p) || (present !== undefined && !present.has(p)))) continue
-      await this.local.setBytesMeta(META.pushed(docId), new VersionVector(null).encode())
+      await this.local.setBytesMeta(META.pushed(docId), encoded(new VersionVector(null)))
       // The reset doc is not necessarily one that was appended to, so the next run scans in full.
       await this.local.setMeta(META.changed, '')
     }
@@ -709,7 +756,7 @@ export class SyncEngine {
     const before = versionMap(state.before)
     const pushed = versionMap(state.pushed)
     const next = new Map(pushed)
-    for (const [peer, counter] of versionMap(state.doc.oplogVersion())) {
+    for (const [peer, counter] of withHandles((h) => versionMap(h.own(state.doc.oplogVersion())))) {
       if ((before.get(peer) ?? 0) > (pushed.get(peer) ?? 0)) continue
       next.set(peer, Math.max(counter, pushed.get(peer) ?? 0))
     }

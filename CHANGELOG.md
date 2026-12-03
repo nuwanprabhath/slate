@@ -6,6 +6,13 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Each sync left a copy of every note it pushed or pulled in memory until a garbage collection that rarely came,
+  and Loro's memory never shrinks, so a long-running app kept growing and a remote serving erased-page snapshots
+  could exhaust it. Sync now frees what it loads (found by the nightly fuzz soak, which ran out of memory after
+  about 36,000 runs).
+
 ## [0.8.2] - 2026-11-28
 
 The quality skills over 0.8 (security review, blast radius, UI review, architecture drift, comments and tests) and what they found, and the gate that makes them run before each release.
