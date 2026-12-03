@@ -28,6 +28,14 @@ describe('the post-quantum state in the diagnostic log (PQ-D3)', () => {
     expect(text).not.toMatch(/\/Users\/ann/)
   })
 
+  it('carries the update signature the build requires', () => {
+    expect(pqDiagnosticFields({ vaultHeaderVersion: 3, updateSignature: 'ml-dsa-87+slh-dsa-sha2-256s+ed25519', transports: [] })).toEqual({
+      vaultHeaderVersion: 3,
+      updateSignature: 'ml-dsa-87+slh-dsa-sha2-256s+ed25519',
+      transports: [],
+    })
+  })
+
   it('T-PQ-D3-02: no vault is null, and no transports is an empty list', () => {
     expect(pqDiagnosticFields({ vaultHeaderVersion: null, transports: [] })).toEqual({ vaultHeaderVersion: null, transports: [] })
   })

@@ -5,9 +5,11 @@
 # must also be the literal test/kat.c checks the native module against.
 #
 # T-PQ-A1-08: the ACVP ML-DSA sigVer vectors (test/vectors/mldsa/sigver.h, which kat.c and pq.test.ts verify
-# through the module) must get the same verdict from `openssl pkeyutl -verify -rawin`.
+# through the module) must get the same verdict from `openssl pkeyutl -verify -rawin`; so must the ACVP SLH-DSA-SHA2-256s
+# sigVer vectors (test/vectors/slhdsa/sigver.h, D-13).
 #
-# Needs: an OpenSSL 3.5+ CLI (ARGON2ID, ML-DSA; set OPENSSL=...), python3, node, xxd. Run from anywhere:
+# Needs: an OpenSSL 3.5+ CLI (ARGON2ID, ML-DSA, SLH-DSA; set OPENSSL=..., e.g. the one the native build makes at
+# .build/openssl/<target>/bin/openssl), python3, node, xxd. Run from anywhere:
 #   sh packages/native/test/crossCheck.sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -112,7 +114,8 @@ expect "name C openssl enc -aes-256-ctr" "$(printf $P | xxd -r -p | "$OPENSSL" e
 # ML-DSA (FIPS 204, pure, context string): each ACVP case, then tcId 43 with one flipped signature bit and with
 # another context. The SPKI is the level's fixed RFC 9881 prefix || pk, as in the tests.
 mldsa=$(mktemp -d)
-trap 'rm -rf "$mldsa"' EXIT
+slhdsa=$(mktemp -d)
+trap 'rm -rf "$mldsa" "$slhdsa"' EXIT
 python3 -I - "$here/vectors/mldsa/sigver.h" "$mldsa" <<'PY'
 import os, re, sys
 src = open(sys.argv[1]).read()
@@ -144,6 +147,40 @@ for d in "$mldsa"/*/; do
   expect "ML-DSA $name openssl pkeyutl" "$got" "$(cat "$d/want")"
 done
 [ "$(ls "$mldsa" | wc -l | tr -d ' ')" -eq 5 ] || { echo "FAIL ML-DSA: expected 5 cases from sigver.h"; fails=$((fails + 1)); }
+
+# SLH-DSA-SHA2-256s (FIPS 205, pure, context string): each ACVP case, then tcId 309 with one flipped signature bit
+# and with another context. The SPKI is the fixed RFC 9909 prefix || pk, as in the tests.
+python3 -I - "$here/vectors/slhdsa/sigver.h" "$slhdsa" <<'PY'
+import os, re, sys
+src = open(sys.argv[1]).read()
+body = src[src.index("SLHDSA_SIGVER[] = {"):]
+prefix = "3050300b0609608648016503040318034100"
+def put(name, pk_spki, msg, ctx, sig, want):
+    d = os.path.join(sys.argv[2], name)
+    os.mkdir(d)
+    for f, v in (("spki.der", pk_spki), ("msg", msg), ("sig", sig)):
+        open(os.path.join(d, f), "wb").write(bytes.fromhex(v))
+    open(os.path.join(d, "ctx"), "w").write(ctx)
+    open(os.path.join(d, "want"), "w").write(want)
+for m in re.finditer(r'\{(\d+), ([01]),[^\n]*\n((?:\s*"[0-9a-f]*"\s*,?)+)\}', body):
+    pk, msg, ctx, sig = ["".join(re.findall(r'"([0-9a-f]*)"', f)) for f in m.group(3).split(",")[:4]]
+    tc, ok = m.group(1), m.group(2) == "1"
+    spki = prefix + pk
+    put(f"{tc:0>3}-SLH-DSA-tcId-{tc}", spki, msg, ctx, sig, "verified" if ok else "failure")
+    if tc == "309":
+        flipped = sig[:200] + format(int(sig[200:202], 16) ^ 1, "02x") + sig[202:]
+        put("309a-tcId-309-flipped-bit", spki, msg, ctx, flipped, "failure")
+        other = format(int(ctx[:2], 16) ^ 0x80, "02x") + ctx[2:]
+        put("309b-tcId-309-other-context", spki, msg, other, sig, "failure")
+PY
+for d in "$slhdsa"/*/; do
+  name=$(basename "$d")
+  set -- -verify -rawin -pubin -keyform DER -inkey "$d/spki.der" -in "$d/msg" -sigfile "$d/sig"
+  [ -s "$d/ctx" ] && set -- "$@" -pkeyopt "hexcontext-string:$(cat "$d/ctx")"
+  if "$OPENSSL" pkeyutl "$@" >/dev/null 2>&1; then got=verified; else got=failure; fi
+  expect "SLH-DSA $name openssl pkeyutl" "$got" "$(cat "$d/want")"
+done
+[ "$(ls "$slhdsa" | wc -l | tr -d ' ')" -eq 5 ] || { echo "FAIL SLH-DSA: expected 5 cases from sigver.h"; fails=$((fails + 1)); }
 
 echo "crossCheck: $fails failure(s)"
 [ "$fails" -eq 0 ]

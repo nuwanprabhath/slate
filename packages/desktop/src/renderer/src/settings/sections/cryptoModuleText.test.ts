@@ -28,7 +28,7 @@ describe('cryptoModuleRows (Settings → Security, F-FIPS-08)', () => {
       ['Approved mode', 'On'],
       ['Self-test at launch', 'Passed in 42 ms'],
       ['Library', 'OpenSSL 3.5.9 30 Sep 2026'],
-      ['Post-quantum algorithms', 'Not in the validated module: CMVP #4985 predates FIPS 203 and FIPS 204'],
+      ['Post-quantum algorithms', 'Not in the validated module: CMVP #4985 predates FIPS 203, FIPS 204 and FIPS 205'],
     ])
   })
 
@@ -70,13 +70,19 @@ describe('the Post-quantum algorithms row (INV-PQ-9)', () => {
 
   it('T-PQ-D3-01: outside the module in both profiles, never implied to be inside', () => {
     const outside = { ...healthy, approvedMode: false, development: true }
-    expect(pq(outside)).toBe('ML-KEM, ML-DSA available (OpenSSL 3.5.9, outside the validated module)')
-    expect(pq(healthy)).toBe('Not in the validated module: CMVP #4985 predates FIPS 203 and FIPS 204')
+    expect(pq(outside)).toBe('ML-KEM, ML-DSA, SLH-DSA available (OpenSSL 3.5.9, outside the validated module)')
+    expect(pq(healthy)).toBe('Not in the validated module: CMVP #4985 predates FIPS 203, FIPS 204 and FIPS 205')
     for (const s of [outside, healthy, { ...healthy, pqInFipsBoundary: true }, { ...outside, pqInFipsBoundary: true }]) {
       const text = pq(s) ?? ''
       expect(text).toMatch(/outside the validated module|Not in the validated module/)
       expect(text).not.toMatch(/quantum-proof|unbreakable|certified|inside the validated|in the validated module(?!:)/i)
     }
+  })
+
+  it('names SLH-DSA, the v3 update signature\'s hash-based component, only when the build has it', () => {
+    const outside = { ...healthy, approvedMode: false, development: true }
+    expect(pq({ ...outside, pqAlgorithms: ['ML-KEM-768', 'ML-DSA-65', 'ML-DSA-87'] })).toBe('ML-KEM, ML-DSA available (OpenSSL 3.5.9, outside the validated module)')
+    expect(pq({ ...outside, pqAlgorithms: ['SLH-DSA-SHA2-256s'] })).toBe('SLH-DSA available (OpenSSL 3.5.9, outside the validated module)')
   })
 
   it('T-PQ-D3-01: a build without the algorithms says so, and a missing module has no row', () => {

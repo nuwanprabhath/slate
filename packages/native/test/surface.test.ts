@@ -221,7 +221,8 @@ describe('criterion 3: no library context crosses into JavaScript', () => {
     const registered = [...binding.matchAll(/\{"(\w+)", NULL, \w+, NULL, NULL, NULL, napi_default, NULL\}/g)].map((m) => m[1])
     // The surface before PQ-A1, in registration order; anything else added here is a reviewed change.
     const before = 'init hardenProcess postGate postBegin postEnd status enterErrorState zeroizeAll keyRandom requireApprovedKeys hkdfFromSecret kbkdfFromSecret pbkdf2Calibrate nameSivEncode nameSivDecode recoveryDecode hkdfFromRecovery kbkdfFromRecovery argon2idAsync keyDestroy kbkdf hkdfLegacy pbkdf2 pbkdf2Async argon2id gcmSeal gcmSealIvInAad gcmOpen gcmOpenKey gcmSealKey rewrapKey historySeal historyRewrap historyOpen hmacSha256 aesEcbBlock aesCtr sha256 randomBytes'.split(' ')
-    expect(registered.filter((name) => !before.includes(name!))).toEqual(['mldsaVerify'])
+    // The v3 update signature (ml-dsa-87+slh-dsa-sha2-256s+ed25519) added slhdsaVerify after mldsaVerify.
+    expect(registered.filter((name) => !before.includes(name!))).toEqual(['mldsaVerify', 'slhdsaVerify'])
     expect(before.filter((name) => !registered.includes(name))).toEqual([])
     const r = spawnSync(process.execPath, [join(root, 'scripts', 'check-exports.mjs')], { encoding: 'utf8' })
     expect(r.status, r.stderr).toBe(0)
@@ -235,6 +236,17 @@ describe('criterion 3: no library context crosses into JavaScript', () => {
     expect(body).toMatch(/EVP_PKEY_verify_message_init\(/)
     expect(body).toMatch(/g_std_ctx/)
     expect(header).toMatch(/scc_mldsa_verify[\s\S]*not refused by scc_require_approved_keys|not refused by scc_require_approved_keys[\s\S]*scc_mldsa_verify/)
+  })
+
+  it('slhdsaVerify works on public bytes only (no key handle), in the standard context, and approved-only mode does not refuse it', () => {
+    const body = core.slice(core.indexOf('int scc_slhdsa_verify('), core.indexOf('\n}\n', core.indexOf('int scc_slhdsa_verify(')))
+    expect(body).toMatch(/^int scc_slhdsa_verify\(const unsigned char \*spki_der, size_t spki_len,/)
+    expect(body).not.toMatch(/slot_bytes|need_usage|NOT_AFTER_LATCH|g_fips_ctx/)
+    expect(body).toMatch(/SERVICE_GATE\(\);/)
+    expect(body).toMatch(/EVP_PKEY_verify_message_init\(/)
+    expect(body).toMatch(/g_std_ctx/)
+    const doc = header.slice(0, header.indexOf('int scc_slhdsa_verify('))
+    expect(doc.slice(doc.lastIndexOf('/*'))).toMatch(/not refused by scc_require_approved_keys/)
   })
 })
 

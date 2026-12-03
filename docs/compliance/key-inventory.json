@@ -518,7 +518,7 @@
       "name": "Release-manifest signing key (Ed25519 half; UPD_SIG)",
       "kind": "psp+csp",
       "bits": null,
-      "algorithm": "Ed25519, the classical half of the hybrid ml-dsa-65+ed25519 update signature (`.sig` and the first half of `.pq.sig`). Since phase 14 a build that pins the hybrid key accepts no Ed25519-only signature (INV-PQ-8)",
+      "algorithm": "Ed25519, the classical component of every update signature: `.sig` (v1), the first half of `.pq.sig` (v2, ml-dsa-65+ed25519) and the first component of `.pq3.sig` (v3, ml-dsa-87+slh-dsa-sha2-256s+ed25519, D-13). Since phase 14 a build that pins a post-quantum key accepts no Ed25519-only signature (INV-PQ-8, INV-PQ-10)",
       "generation": "offline, outside the repository",
       "derivation": null,
       "storage": "private: GitHub Actions secret SLATE_UPDATE_SIGNING_KEY, read only by the release job; public: pinned in the main bundle (update/signature.ts)",
@@ -538,21 +538,71 @@
     },
     {
       "id": "UPD_SIG_MLDSA",
-      "name": "Update signing key, ML-DSA-65 half (public key pinned; private key signs in CI)",
+      "name": "Update signing key, ML-DSA-65 half of the v2 key (signs `.pq.sig` for installs from 0.4.0 to 0.8.x; no longer pinned)",
       "kind": "psp+csp",
       "bits": null,
-      "algorithm": "ML-DSA-65 (FIPS 204), signing over a domain-separated message with context 'slate-update'; verified together with Ed25519 (UPD_SIG) as `ml-dsa-65+ed25519`, key id f26ba10dc0f0f651. Verification runs in the OpenSSL 3.5.9 default provider (g_std_ctx), outside the CMVP #4985 boundary; the module's certificate predates FIPS 204 (POAM-18)",
+      "algorithm": "ML-DSA-65 (FIPS 204), signing over a domain-separated message with context 'slate-update'; verified together with Ed25519 (UPD_SIG) as `ml-dsa-65+ed25519`, key id f26ba10dc0f0f651, by installs from 0.4.0 to 0.8.x. Builds from D-13 on pin the v3 key instead and keep this public key only as V2_ROLLOVER_KEY, which the signer checks; they never trust it. Verification runs in the OpenSSL 3.5.9 default provider (g_std_ctx), outside the CMVP #4985 boundary; the module's certificate predates FIPS 204 (POAM-18)",
       "generation": "offline with OpenSSL 3.5 (`openssl genpkey -algorithm ML-DSA-65`) by the lead, decision D-12; the private key is outside the repository",
       "derivation": null,
-      "storage": "private: GitHub Actions secret SLATE_UPDATE_SIGNING_KEY_MLDSA, read only by the release job (Node 24); public: SPKI pinned in the main bundle (update/signature.ts)",
+      "storage": "private: GitHub Actions secret SLATE_UPDATE_SIGNING_KEY_MLDSA, read only by the release job (Node 24); public: V2_ROLLOVER_KEY in update/signature.ts (signer check only; pinned by installs from 0.4.0 to 0.8.x)",
       "protectedBy": "GitHub Actions secret store",
-      "cryptoperiod": "2 years; rotates with UPD_SIG (POAM-05)",
+      "cryptoperiod": "Until the installs pinning the v2 key have updated past it (D-13), at most 2 years with UPD_SIG (POAM-05)",
       "destruction": "secret deleted after rotation",
       "evidence": [
         "T-PQ-A1-06",
         "T-PQ-A2-03",
         "T-PQ-A2-06",
         "T-PQ-A4-01"
+      ],
+      "profiles": [
+        "standard",
+        "fips-140-3"
+      ],
+      "owner": "update/signature.ts"
+    },
+    {
+      "id": "UPD_SIG_MLDSA87",
+      "name": "Update signing key, ML-DSA-87 component of the v3 key (public key pinned; private key signs in CI)",
+      "kind": "psp+csp",
+      "bits": null,
+      "algorithm": "ML-DSA-87 (FIPS 204, category 5), signing over the v3 domain-separated message with context 'slate-update'; verified together with Ed25519 (UPD_SIG) and SLH-DSA-SHA2-256s (UPD_SIG_SLHDSA) as `ml-dsa-87+slh-dsa-sha2-256s+ed25519`, key id 83cd47a05ba9662c, all three required (INV-PQ-10, D-13). Verification runs in the OpenSSL 3.5.9 default provider (g_std_ctx), outside the CMVP #4985 boundary (POAM-18)",
+      "generation": "offline with OpenSSL (`openssl genpkey -algorithm ML-DSA-87`) by the lead, decision D-13; the private key is outside the repository",
+      "derivation": null,
+      "storage": "private: GitHub Actions secret SLATE_UPDATE_SIGNING_KEY_MLDSA87, read only by the release job (Node 24); public: SPKI pinned in the main bundle (update/signature.ts)",
+      "protectedBy": "GitHub Actions secret store",
+      "cryptoperiod": "2 years; rotates with UPD_SIG (POAM-05)",
+      "destruction": "secret deleted after rotation",
+      "evidence": [
+        "T-PQ-V3-01",
+        "T-PQ-V3-02",
+        "T-PQ-V3-03",
+        "T-PQ-V3-04",
+        "T-PQ-V3-06"
+      ],
+      "profiles": [
+        "standard",
+        "fips-140-3"
+      ],
+      "owner": "update/signature.ts"
+    },
+    {
+      "id": "UPD_SIG_SLHDSA",
+      "name": "Update signing key, SLH-DSA-SHA2-256s component of the v3 key (public key pinned; private key signs in CI)",
+      "kind": "psp+csp",
+      "bits": null,
+      "algorithm": "SLH-DSA-SHA2-256s (FIPS 205, category 5, stateless hash-based: its security rests on SHA-2 alone), signing over the v3 domain-separated message with context 'slate-update'; the component of `ml-dsa-87+slh-dsa-sha2-256s+ed25519` (key id 83cd47a05ba9662c) that holds if lattices fall (D-13). Verification runs in the OpenSSL 3.5.9 default provider (g_std_ctx), outside the CMVP #4985 boundary (POAM-18)",
+      "generation": "offline with OpenSSL (`openssl genpkey -algorithm SLH-DSA-SHA2-256s`) by the lead, decision D-13; the private key is outside the repository",
+      "derivation": null,
+      "storage": "private: GitHub Actions secret SLATE_UPDATE_SIGNING_KEY_SLHDSA, read only by the release job (Node 24 signs it in node:crypto); public: SPKI pinned in the main bundle (update/signature.ts)",
+      "protectedBy": "GitHub Actions secret store",
+      "cryptoperiod": "2 years; rotates with UPD_SIG (POAM-05)",
+      "destruction": "secret deleted after rotation",
+      "evidence": [
+        "T-PQ-V3-01",
+        "T-PQ-V3-02",
+        "T-PQ-V3-03",
+        "T-PQ-V3-04",
+        "T-PQ-V3-06"
       ],
       "profiles": [
         "standard",

@@ -31,7 +31,10 @@ export interface UpdateVerifierDeps {
 }
 
 const text = (b: Uint8Array) => new TextDecoder().decode(b)
-/** With a hybrid key pinned only `.pq.sig` is fetched; a release that has just `.sig` lacks the post-quantum half (INV-PQ-8). */
+/**
+ * With a post-quantum key pinned only the file of its version is fetched (`.pq.sig` or `.pq3.sig`); a release that
+ * lacks it lacks the post-quantum signature this build requires (INV-PQ-8, INV-PQ-10).
+ */
 const missing = (keys: readonly PinnedUpdateKey[], what: string, v1: string) => new UpdateSignatureError(requiresPq(keys) ? `post-quantum signature missing: ${what}` : v1)
 const nameOf = (url: string) => posix.basename(url.replace(/[?#].*$/, ''))
 

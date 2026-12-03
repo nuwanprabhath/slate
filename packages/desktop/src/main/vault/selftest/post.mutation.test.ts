@@ -68,8 +68,10 @@ export const MUTATIONS: Record<string, Mutation> = {
   pbkdf2Async: otherKey,
   argon2idAsync: otherKey,
   keyDestroy: () => 0,
-  // PQ-A4: a verifier that accepts everything accepts the flipped signature.
-  mldsaVerify: () => true,
+  // PQ-A4: an ML-DSA-65 verifier that accepts everything accepts the flipped signature (ML-DSA-87 has its own case below).
+  mldsaVerify: (real, args) => (args[0] === 65 ? true : real(...args)),
+  // An SLH-DSA verifier that accepts everything accepts the flipped signature.
+  slhdsaVerify: () => true,
 }
 
 function mutated(real: SlateNative, name: string, mutation: Mutation): SlateNative {
@@ -109,6 +111,24 @@ describe('the POST fails whenever one cryptographic service is wrong (mutation)'
     provideDbModule(() => ({ native: n, requireFips: false }))
     const r = await runPost({ native: n, requireFips: testHasProvider })
     expect(r).toMatchObject({ ok: false, failed: ['POST-MLDSA-VERIFY'] })
+  })
+
+  it('T-PQ-V3-06: a module whose ML-DSA-87 verifier accepts the flipped signature fails exactly POST-MLDSA87-VERIFY', async () => {
+    const real = dbModule().native
+    restore = dbModule()
+    const n = mutated(real, 'mldsaVerify', (call, args) => (args[0] === 87 ? true : call(...args)))
+    provideDbModule(() => ({ native: n, requireFips: false }))
+    const r = await runPost({ native: n, requireFips: testHasProvider })
+    expect(r).toMatchObject({ ok: false, failed: ['POST-MLDSA87-VERIFY'] })
+  })
+
+  it('T-PQ-V3-06: a module whose SLH-DSA verifier accepts the flipped signature fails exactly POST-SLHDSA-VERIFY', async () => {
+    const real = dbModule().native
+    restore = dbModule()
+    const n = mutated(real, 'slhdsaVerify', MUTATIONS.slhdsaVerify!)
+    provideDbModule(() => ({ native: n, requireFips: false }))
+    const r = await runPost({ native: n, requireFips: testHasProvider })
+    expect(r).toMatchObject({ ok: false, failed: ['POST-SLHDSA-VERIFY'] })
   })
 
   it('a module that refuses to close the self-test session (postEnd answering SCC_12) fails the POST', async () => {

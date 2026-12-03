@@ -208,10 +208,46 @@ test('T-PQ-A2-06: the fake feed with a hybrid signature is offered; with the ML-
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send('menu:command', { cmd: 'show-settings', section: 'updates' }))
     const section = page.getByTestId('updates-section')
     await section.getByTestId('update-check-now').click()
-    await expect(section.getByTestId('update-check-result')).toContainText(/Could not check: .*ed25519 and mldsa65/)
+    // The fake run pins the v3 key, as a production build does: the stripped ML-DSA component is ML-DSA-87's.
+    await expect(section.getByTestId('update-check-result')).toContainText(/Could not check: .*ed25519, mldsa87 and slhdsa/)
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
     // The security log is always on (securityEvents.ts), so a default install records the refusal.
     await expect.poll(() => readSecurityLog(userData)).toContain('update.signature.failed')
+  } finally {
+    await app.close()
+  }
+})
+
+/** Opens Settings → Updates and checks now; returns the result line. */
+async function checkNow(app: Awaited<ReturnType<typeof launchApp>>['app'], page: Awaited<ReturnType<typeof launchApp>>['page']) {
+  await expect(page.getByTestId('canvas')).toBeVisible()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send('menu:command', { cmd: 'show-settings', section: 'updates' }))
+  const section = page.getByTestId('updates-section')
+  await section.getByTestId('update-check-now').click()
+  return section.getByTestId('update-check-result')
+}
+
+test('T-PQ-V3-07: a v3-pinned run refuses a feed whose .pq3.sig lacks SLH-DSA, or a release with no .pq3.sig at all, and logs it', async () => {
+  for (const [suffix, why] of [
+    ['noslhdsa', /Could not check: .*ed25519, mldsa87 and slhdsa/],
+    ['nopq3', /Could not check: .*post-quantum signature missing/],
+  ] as const) {
+    const userData = mkdtempSync(join(tmpdir(), 'slate-e2e-'))
+    const { app, page } = await launchApp(userData, { SLATE_FAKE_UPDATE: `deb-${suffix}` })
+    try {
+      await expect(await checkNow(app, page)).toContainText(why)
+      await expect(page.getByTestId('update-banner')).toHaveCount(0)
+      await expect.poll(() => readSecurityLog(userData)).toContain('update.signature.failed')
+    } finally {
+      await app.close()
+    }
+  }
+})
+
+test('T-PQ-V3-07: rollover: a run pinning the v2 key, as 0.4.0 to 0.8.x do, is offered the same release through its .pq.sig', async () => {
+  const { app, page } = await launchGranted(mkdtempSync(join(tmpdir(), 'slate-e2e-')), ['updates'], { SLATE_FAKE_UPDATE: 'deb-v2pin' })
+  try {
+    await expect(page.getByTestId('update-banner')).toContainText('Slate 9.9.9 is available')
   } finally {
     await app.close()
   }

@@ -693,6 +693,18 @@ static napi_value MldsaVerify(napi_env env, napi_callback_info info) {
   return r;
 }
 
+/* slhdsaVerify(spkiDer, msg, ctx, sig): SLH-DSA-SHA2-256s; true or false for a well-formed input, SCC_1 for a malformed one. */
+static napi_value SlhdsaVerify(napi_env env, napi_callback_info info) {
+  napi_value argv[4], r; unsigned char *spki, *msg, *ctx, *sig; size_t spki_len, msg_len, ctx_len, sig_len;
+  if (!get_args(env, info, 4, argv) || !get_bytes(env, argv[0], &spki, &spki_len) || !get_bytes(env, argv[1], &msg, &msg_len) ||
+      !get_bytes(env, argv[2], &ctx, &ctx_len) || !get_bytes(env, argv[3], &sig, &sig_len))
+    return throw_rc(env, SCC_ERR_ARG);
+  int rc = scc_slhdsa_verify(spki, spki_len, msg, msg_len, ctx, ctx_len, sig, sig_len);
+  if (rc != SCC_OK && rc != SCC_ERR_AUTH) return throw_rc(env, rc);
+  CHECK(napi_get_boolean(env, rc == SCC_OK, &r));
+  return r;
+}
+
 static napi_value RandomBytes(napi_env env, napi_callback_info info) {
   napi_value argv[1], ab, res; uint32_t n; unsigned char *out;
   if (!get_args(env, info, 1, argv)) return throw_rc(env, SCC_ERR_ARG);
@@ -769,6 +781,7 @@ static napi_value Register(napi_env env, napi_value exports) {
       {"sha256", NULL, Sha256, NULL, NULL, NULL, napi_default, NULL},
       {"randomBytes", NULL, RandomBytes, NULL, NULL, NULL, napi_default, NULL},
       {"mldsaVerify", NULL, MldsaVerify, NULL, NULL, NULL, napi_default, NULL},
+      {"slhdsaVerify", NULL, SlhdsaVerify, NULL, NULL, NULL, napi_default, NULL},
   };
   if (napi_define_properties(env, exports, sizeof d / sizeof d[0], d) != napi_ok) return NULL;
   /* SQLCipher and its better-sqlite3 binding live in this addon (audit §4.9, C3): one boundary, one libcrypto. */

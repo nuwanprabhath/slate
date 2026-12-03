@@ -3,7 +3,7 @@ import type { PqReadiness, TransportObservation } from '../shared/api'
 import { CH } from '../shared/ipc'
 import type { IpcRegistrar } from './ipcGuard'
 import { services, servicesOpen } from './services'
-import { HYBRID_ALG, PINNED_UPDATE_KEYS, requiresPq } from './update/signature'
+import { PINNED_UPDATE_KEYS, requiredAlg } from './update/signature'
 import { pqVaultReadiness } from './vault/pqUpgrade'
 
 /** What the sync service knows of its transports (PQ-C4); null while the notes are closed. */
@@ -24,7 +24,7 @@ export function registerPqIpc(ipc: IpcRegistrar, sync: () => PqTransportSource |
   ipc.handle(CH.vaultPqReadiness, (_e, ...args): PqReadiness => {
     noArgs(CH.vaultPqReadiness, args)
     const source = sync()
-    return { atRest: 'symmetric-256', vault: pqVaultReadiness(), transports: source?.transports() ?? [], updateSignature: requiresPq(PINNED_UPDATE_KEYS) ? HYBRID_ALG : 'ed25519', plaintextSync: source?.plaintextSync() ?? false, requirePq: source?.requirePq() ?? false }
+    return { atRest: 'symmetric-256', vault: pqVaultReadiness(), transports: source?.transports() ?? [], updateSignature: requiredAlg(PINNED_UPDATE_KEYS), plaintextSync: source?.plaintextSync() ?? false, requirePq: source?.requirePq() ?? false }
   })
   // The renderer only asks; the probe itself runs here, in main, and only while the notes are open.
   ipc.handle(CH.syncCheckTransport, async (_e, ...args): Promise<TransportObservation[]> => {

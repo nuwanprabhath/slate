@@ -2,6 +2,7 @@
  * which is the only build that compiles scc__slot_bytes_for_kat; the shipped addon never contains it. */
 #include "slate_crypto_core.h"
 #include "vectors/mldsa/sigver.h"
+#include "vectors/slhdsa/sigver.h"
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -57,6 +58,24 @@ static int mldsa_verify(int level, const mldsa_bytes_t *b) {
   return scc_mldsa_verify(level, b->spki, b->spki_len, b->msg, b->msg_len, b->ctx, b->ctx_len, b->sig, b->sig_len);
 }
 
+/* D-13: an ACVP SLH-DSA-SHA2-256s sigVer case as bytes; its SPKI is the fixed RFC 9909 DER prefix || pk. */
+typedef struct {
+  unsigned char spki[18 + 64 + 1], msg[8192], ctx[256], sig[29792 + 1];
+  size_t spki_len, msg_len, ctx_len, sig_len;
+} slhdsa_bytes_t;
+
+static void slhdsa_bytes(const slhdsa_sigver_t *v, slhdsa_bytes_t *b) {
+  size_t pre = unhex("3050300b0609608648016503040318034100", b->spki, sizeof b->spki);
+  b->spki_len = pre + unhex(v->pk, b->spki + pre, sizeof b->spki - 1 - pre);
+  b->msg_len = unhex(v->message, b->msg, sizeof b->msg);
+  b->ctx_len = unhex(v->context, b->ctx, sizeof b->ctx);
+  b->sig_len = unhex(v->signature, b->sig, sizeof b->sig - 1);
+}
+
+static int slhdsa_verify(const slhdsa_bytes_t *b) {
+  return scc_slhdsa_verify(b->spki, b->spki_len, b->msg, b->msg_len, b->ctx, b->ctx_len, b->sig, b->sig_len);
+}
+
 /* kat                     -> development build: default provider only, no FIPS claim
  * kat <config> <modules>  -> the FIPS provider through the generated config (fipsConfig.ts layout) */
 int main(int argc, char **argv) {
@@ -80,6 +99,7 @@ int main(int argc, char **argv) {
   check("T-PQ-A1-06 pre-init: no PQ inventory, ML-DSA verify refused", scc_pq_algorithms(early_names, sizeof early_names) == SCC_ERR_STATE &&
                                                                        scc_pq_in_fips_boundary() == 0 &&
                                                                        scc_mldsa_verify(65, early, 0, early, 0, early, 0, early, 0) == SCC_ERR_STATE);
+  check("D-13 pre-init: SLH-DSA verify refused", scc_slhdsa_verify(early, 0, early, 0, early, 0, early, 0) == SCC_ERR_STATE);
   int rc = fips ? scc_init(argv[1], argv[2], 1) : scc_init(NULL, NULL, 0);
   if (rc != SCC_OK) { printf("FAIL init SCC_%d\n", -rc); return 1; }
   check(fips ? "FIPS provider active (fips + base, fips=yes)" : "no FIPS claim without the provider", scc_fips_active() == fips);
@@ -497,6 +517,52 @@ int main(int argc, char **argv) {
           scc_mldsa_verify(65, mb.spki, mb.spki_len, NULL, 0, NULL, 0, mb.sig, mb.sig_len) == SCC_ERR_AUTH);
   }
 
+  /* D-13: the v3 update signature's post-quantum components, ML-DSA-87 and SLH-DSA-SHA2-256s (FIPS 205 pure, context). */
+  static slhdsa_bytes_t sb;
+  {
+    char inv[128];
+    check("D-13 inventory lists SLH-DSA-SHA2-256s", scc_pq_algorithms(inv, sizeof inv) == SCC_OK && strstr(inv, "SLH-DSA-SHA2-256s") != NULL);
+    m87.sig[200] ^= 0x01;
+    check("D-13 ML-DSA-87: one flipped signature bit fails (SCC_11)", mldsa_verify(87, &m87) == SCC_ERR_AUTH);
+    m87.sig[200] ^= 0x01;
+    m87.ctx[0] ^= 0x80;
+    check("D-13 ML-DSA-87: another context string fails (SCC_11)", mldsa_verify(87, &m87) == SCC_ERR_AUTH);
+    m87.ctx[0] ^= 0x80;
+    check("D-13 ML-DSA-87: the vector verifies again once the edits are undone", mldsa_verify(87, &m87) == SCC_OK);
+    for (size_t i = 0; i < sizeof SLHDSA_SIGVER / sizeof SLHDSA_SIGVER[0]; i++) {
+      const slhdsa_sigver_t *v = &SLHDSA_SIGVER[i];
+      char name[96];
+      snprintf(name, sizeof name, "D-13 ACVP SLH-DSA-SHA2-256s tcId %d %s", v->tc_id, v->passed ? "verifies" : "fails (SCC_11)");
+      slhdsa_bytes(v, &sb);
+      check(name, slhdsa_verify(&sb) == (v->passed ? SCC_OK : SCC_ERR_AUTH));
+    }
+    slhdsa_bytes(&SLHDSA_SIGVER[0], &sb);
+    sb.sig[100] ^= 0x01;
+    check("D-13 SLH-DSA: one flipped signature bit fails (SCC_11)", slhdsa_verify(&sb) == SCC_ERR_AUTH);
+    sb.sig[100] ^= 0x01;
+    sb.ctx[0] ^= 0x80;
+    check("D-13 SLH-DSA: another context string fails (SCC_11)", slhdsa_verify(&sb) == SCC_ERR_AUTH);
+    sb.ctx[0] ^= 0x80;
+    check("D-13 SLH-DSA: the vector verifies again once the edits are undone", slhdsa_verify(&sb) == SCC_OK);
+    sb.spki[14] = 0x14; /* id-slh-dsa-sha2-128s */
+    check("D-13 SLH-DSA: another OID is refused", slhdsa_verify(&sb) == SCC_ERR_ARG);
+    sb.spki[14] = 0x18;
+    check("D-13 SLH-DSA: an ML-DSA-87 key is refused", scc_slhdsa_verify(m87.spki, m87.spki_len, sb.msg, sb.msg_len, sb.ctx, sb.ctx_len, sb.sig, sb.sig_len) == SCC_ERR_ARG);
+    check("D-13 SLH-DSA: a truncated, extended or missing SPKI is refused",
+          scc_slhdsa_verify(sb.spki, sb.spki_len - 1, sb.msg, sb.msg_len, sb.ctx, sb.ctx_len, sb.sig, sb.sig_len) == SCC_ERR_ARG &&
+          scc_slhdsa_verify(sb.spki, sb.spki_len + 1, sb.msg, sb.msg_len, sb.ctx, sb.ctx_len, sb.sig, sb.sig_len) == SCC_ERR_ARG &&
+          scc_slhdsa_verify(NULL, 0, sb.msg, sb.msg_len, sb.ctx, sb.ctx_len, sb.sig, sb.sig_len) == SCC_ERR_ARG);
+    check("D-13 SLH-DSA: an empty, short or long signature is refused",
+          scc_slhdsa_verify(sb.spki, sb.spki_len, sb.msg, sb.msg_len, sb.ctx, sb.ctx_len, NULL, 0) == SCC_ERR_ARG &&
+          scc_slhdsa_verify(sb.spki, sb.spki_len, sb.msg, sb.msg_len, sb.ctx, sb.ctx_len, sb.sig, sb.sig_len - 1) == SCC_ERR_ARG &&
+          scc_slhdsa_verify(sb.spki, sb.spki_len, sb.msg, sb.msg_len, sb.ctx, sb.ctx_len, sb.sig, sb.sig_len + 1) == SCC_ERR_ARG);
+    check("D-13 SLH-DSA: a context over 255 bytes is refused", scc_slhdsa_verify(sb.spki, sb.spki_len, sb.msg, sb.msg_len, sb.ctx, 256, sb.sig, sb.sig_len) == SCC_ERR_ARG);
+    check("D-13 SLH-DSA: a message over the input cap is refused before any work",
+          scc_slhdsa_verify(sb.spki, sb.spki_len, sb.msg, SCC_MAX_INPUT + 1, sb.ctx, sb.ctx_len, sb.sig, sb.sig_len) == SCC_ERR_TOO_LARGE);
+    check("D-13 SLH-DSA: an empty message with a valid key and signature fails (SCC_11), never crashes",
+          scc_slhdsa_verify(sb.spki, sb.spki_len, NULL, 0, NULL, 0, sb.sig, sb.sig_len) == SCC_ERR_AUTH);
+  }
+
   /* C5 criterion 2: once a fips-140-3 vault latches approved-only, no non-approved service runs at all. */
   {
     uint32_t lm = 0, ld = 0, x = 0;
@@ -514,6 +580,7 @@ int main(int argc, char **argv) {
     check("C5 latched: KBKDF and PBKDF2 still run", scc_kbkdf(lm, "slate/v2/sync", 13, vid, 16, &x) == SCC_OK &&
                                                      scc_pbkdf2(seq, 8, s5a32, 32, 1000, &x) == SCC_OK);
     check("T-PQ-A1-06 latched: ML-DSA verification (public data, no key) still runs", mldsa_verify(65, &mb) == SCC_OK && scc_approved_keys_required() == 1);
+    check("D-13 latched: ML-DSA-87 and SLH-DSA verification still run", mldsa_verify(87, &m87) == SCC_OK && slhdsa_verify(&sb) == SCC_OK && scc_approved_keys_required() == 1);
     scc_zeroize_all();
   }
 
@@ -551,6 +618,7 @@ int main(int argc, char **argv) {
   check("error state refuses keyRandom", scc_key_random(&h) == SCC_ERR_ERROR_STATE);
   check("error state refuses sha256", scc_sha256((const unsigned char *)"abc", 3, out) == SCC_ERR_ERROR_STATE);
   check("T-PQ-A1-06 error state refuses ML-DSA verification", mldsa_verify(65, &mb) == SCC_ERR_ERROR_STATE);
+  check("D-13 error state refuses SLH-DSA verification", slhdsa_verify(&sb) == SCC_ERR_ERROR_STATE);
   check("error state refuses keyImport", scc_key_import(seq, 32, &h) == SCC_ERR_ERROR_STATE);
   check("error state refuses kbkdf", scc_kbkdf(h, "x", 1, vid, 16, &h) == SCC_ERR_ERROR_STATE);
   check("error state refuses pbkdf2", scc_pbkdf2(seq, 8, s5a32, 32, 1000, &h) == SCC_ERR_ERROR_STATE);

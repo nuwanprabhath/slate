@@ -214,8 +214,9 @@ Where each part is tested (ids are in [`docs/compliance/traceability.yaml`](docs
 
 - **Post-quantum**: your notes are encrypted with AES-256 only, which is not weakened to a usable degree by known
   quantum attacks. Git over SSH prefers a hybrid post-quantum key exchange where your `ssh` supports it, and
-  Settings → Security shows what each sync connection actually negotiated. Updates carry an ML-DSA-65 + Ed25519
-  signature, and both must verify. Neither the hybrid key exchange nor ML-DSA runs inside the validated module,
+  Settings → Security shows what each sync connection actually negotiated. Updates carry an ML-DSA-87, an
+  SLH-DSA-SHA2-256s and an Ed25519 signature, built on three different kinds of mathematics, and all three must
+  verify. Neither the hybrid key exchange nor ML-DSA or SLH-DSA runs inside the validated module,
   and Microsoft and GitHub HTTPS were still classical when measured (POAM-17, POAM-18).
 
 What this does not cover: the TLS used for sync and sign-in is outside the module (note contents are already
@@ -292,7 +293,7 @@ Slate's security properties are checks that run, not claims in a document.
 | Zeroisation | Keys are wiped at lock; typed secrets cross as bytes and are wiped after use, and the lock window's own process ends once you are in | Every lock and unlock |
 | Electron boundary | Sandbox and context isolation on, navigation and `window.open` refused, permissions denied by default, a production CSP that allows no network | Every window |
 | IPC validation | One handler a channel, every argument checked before main acts, channels refused while locked | Every call |
-| Update signatures | An update must carry a valid ML-DSA-65 **and** Ed25519 signature before it is downloaded or installed | Every update |
+| Update signatures | An update must carry a valid ML-DSA-87, SLH-DSA-SHA2-256s **and** Ed25519 signature before it is downloaded or installed | Every update |
 | AI access | Agents reach notes over a local socket, see only what you shared, never a private box, and only while Slate is unlocked | Every agent call |
 
 The same rules are enforced while the code is written, so they cannot quietly decay: custom lint

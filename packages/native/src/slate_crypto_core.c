@@ -1367,6 +1367,49 @@ int scc_mldsa_verify(int level, const unsigned char *spki_der, size_t spki_len, 
   return rc;
 }
 
+/* The DER of every SLH-DSA-SHA2-256s SubjectPublicKeyInfo (RFC 9909: SEQUENCE { AlgorithmIdentifier
+ * { id-slh-dsa-sha2-256s }, BIT STRING { 0 unused bits, PK.seed || PK.root } }): the OID and every length are fixed. */
+#define SLHDSA_SPKI_PREFIX_LEN 18
+#define SLHDSA_256S_PK_LEN ((size_t)64)
+#define SLHDSA_256S_SIG_LEN ((size_t)29792)
+static const unsigned char SLHDSA256S_SPKI_PREFIX[SLHDSA_SPKI_PREFIX_LEN] = {0x30, 0x50, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48,
+                                                                             0x01, 0x65, 0x03, 0x04, 0x03, 0x18, 0x03, 0x41, 0x00};
+
+int scc_slhdsa_verify(const unsigned char *spki_der, size_t spki_len, const unsigned char *msg, size_t msg_len, const unsigned char *ctx,
+                      size_t ctx_len, const unsigned char *sig, size_t sig_len) {
+  SERVICE_GATE();
+  static const unsigned char empty[1] = {0};
+  static const char name[] = "SLH-DSA-SHA2-256s";
+  if (msg_len > SCC_MAX_INPUT) return SCC_ERR_TOO_LARGE;
+  if (spki_der == NULL || spki_len != SLHDSA_SPKI_PREFIX_LEN + SLHDSA_256S_PK_LEN || memcmp(spki_der, SLHDSA256S_SPKI_PREFIX, SLHDSA_SPKI_PREFIX_LEN) != 0)
+    return SCC_ERR_ARG;
+  if (sig == NULL || sig_len != SLHDSA_256S_SIG_LEN || ctx_len > SCC_SLHDSA_MAX_CONTEXT || (ctx == NULL && ctx_len > 0) || (msg == NULL && msg_len > 0))
+    return SCC_ERR_ARG;
+  int der_n;
+  if (!int_len(spki_len, &der_n)) return SCC_ERR_ARG;
+  const unsigned char *p = spki_der;
+  EVP_PKEY *pkey = d2i_PUBKEY_ex(NULL, &p, der_n, g_std_ctx, NULL);
+  EVP_PKEY_CTX *pctx = NULL;
+  EVP_SIGNATURE *alg = NULL;
+  int rc = SCC_ERR_ARG;
+  if (pkey != NULL && p == spki_der + spki_len && EVP_PKEY_is_a(pkey, name)) {
+    /* As for ML-DSA: an empty context is FIPS 205's default and is simply not set. */
+    OSSL_PARAM params[] = {OSSL_PARAM_construct_octet_string(OSSL_SIGNATURE_PARAM_CONTEXT_STRING, (void *)ctx, ctx_len), OSSL_PARAM_construct_end()};
+    pctx = EVP_PKEY_CTX_new_from_pkey(g_std_ctx, pkey, NULL);
+    alg = EVP_SIGNATURE_fetch(g_std_ctx, name, NULL);
+    if (pctx == NULL || alg == NULL || EVP_PKEY_verify_message_init(pctx, alg, ctx_len > 0 ? params : NULL) != 1) rc = SCC_ERR_CRYPTO;
+    else {
+      int v = EVP_PKEY_verify(pctx, sig, sig_len, msg_len > 0 ? msg : empty, msg_len);
+      rc = v == 1 ? SCC_OK : v == 0 ? SCC_ERR_AUTH : SCC_ERR_CRYPTO;
+    }
+  }
+  EVP_SIGNATURE_free(alg);
+  EVP_PKEY_CTX_free(pctx);
+  EVP_PKEY_free(pkey);
+  ERR_clear_error();
+  return rc;
+}
+
 static const char *const PQ_ALGORITHMS[] = {"ML-KEM-768", "ML-KEM-1024", "ML-DSA-65", "ML-DSA-87", "SLH-DSA-SHA2-256s"};
 
 int scc_pq_algorithms(char *buf, size_t len) {

@@ -269,7 +269,7 @@ export interface PqReadiness {
   /** `waiting` is set exactly when `upgrade` is 'waiting-devices'. */
   vault: { kind: 'none' } | { kind: 'header'; version: 1 | 2 | 3; upgrade: 'none' | 'waiting-devices' | 'running' | 'offer-v1' | 'done'; waiting?: PqWaiting }
   transports: TransportObservation[]
-  updateSignature: 'ed25519' | 'ml-dsa-65+ed25519'
+  updateSignature: 'ed25519' | 'ml-dsa-65+ed25519' | 'ml-dsa-87+slh-dsa-sha2-256s+ed25519'
   /** Sync is on and there is no vault. */
   plaintextSync: boolean
   requirePq: boolean

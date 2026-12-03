@@ -28,6 +28,7 @@ import type { QuickUnlockInfo, UnlockResult, VaultSecret, VaultStatus } from '..
 import { CH } from '../shared/ipc'
 import { secretBytes, zeroSecret, type SecretBytes } from '../shared/secret'
 import { registerPqIpc } from './pqIpc'
+import { PINNED_UPDATE_KEYS, requiredAlg } from './update/signature'
 import { registerVaultSecretIpc } from './vaultIpc'
 import { DEFAULT_SETTINGS } from '../shared/settings/schema'
 import { BLOB_SCHEME, blobNameFromUrl } from './blobs'
@@ -258,7 +259,7 @@ void app.whenReady().then(async () => {
     } catch {
       // No vault (plaintext notes) or an unreadable header: null.
     }
-    return { vaultHeaderVersion, transports: servicesOpen() ? services().store.transportObservations() : [] }
+    return { vaultHeaderVersion, updateSignature: requiredAlg(PINNED_UPDATE_KEYS), transports: servicesOpen() ? services().store.transportObservations() : [] }
   })
   registerPqIpc(ipc)
   registerPrintIpc(ipc, electronPrintHost(dataDir, notes))

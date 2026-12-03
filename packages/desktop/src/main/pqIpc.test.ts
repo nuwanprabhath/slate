@@ -14,7 +14,7 @@ registerPqIpc(ipc)
 describe('post-quantum IPC stubs', () => {
   it('T-PQ-Q0-01: vaultPqReadiness returns a PqReadiness and refuses arguments', async () => {
     const h = handlers.get(CH.vaultPqReadiness)!
-    expect(await h({} as never)).toEqual({ atRest: 'symmetric-256', vault: { kind: 'none' }, transports: [], updateSignature: 'ml-dsa-65+ed25519', plaintextSync: false, requirePq: false })
+    expect(await h({} as never)).toEqual({ atRest: 'symmetric-256', vault: { kind: 'none' }, transports: [], updateSignature: 'ml-dsa-87+slh-dsa-sha2-256s+ed25519', plaintextSync: false, requirePq: false })
     await expect(Promise.resolve().then(() => h({} as never, 'x'))).rejects.toThrow()
   })
   it('T-PQ-Q0-02: syncCheckTransport refuses any argument', async () => {

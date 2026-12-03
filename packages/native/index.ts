@@ -204,6 +204,13 @@ export interface SlateNative {
    * outside the FIPS boundary (provider 3.1.2 has no ML-DSA) and is still served after `requireApprovedKeys`.
    */
   mldsaVerify(level: 65 | 87, spkiDer: Uint8Array, msg: Uint8Array, ctx: Uint8Array, sig: Uint8Array): boolean
+  /**
+   * FIPS 205 SLH-DSA-SHA2-256s verification, "pure" mode with context string `ctx` (at most 255 bytes), over public
+   * bytes only: `spkiDer` is exactly an id-slh-dsa-sha2-256s SubjectPublicKeyInfo, `sig` exactly 29792 bytes. False for
+   * a signature that does not verify; SCC_1 for any malformed input. Outside the FIPS boundary like `mldsaVerify`
+   * (provider 3.1.2 has no SLH-DSA) and still served after `requireApprovedKeys`.
+   */
+  slhdsaVerify(spkiDer: Uint8Array, msg: Uint8Array, ctx: Uint8Array, sig: Uint8Array): boolean
   /** SQLCipher and the vendored better-sqlite3 binding (audit C3); reach it through `databaseClass`. */
   readonly sqlite: object
 }

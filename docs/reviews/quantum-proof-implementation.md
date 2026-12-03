@@ -187,3 +187,35 @@ Still to observe on real machines (roadmap §4.10):
   build replaces the FIPS provider and then refuses it because it no longer matches the pin.
 - Never re-add a classical public-key slot to the vault format. The v3 schema forbids it, and the guard
   `headerSchema.test.ts` checks the schema and the parser agree.
+
+---
+
+## 8. Addendum (2026-12-03, unreleased): update signature v3, decision D-13
+
+On 30 November 2026 Anthropic published theoretical quantum attacks on structured (module) lattices. They are not
+practical, but they lower long-term confidence in structured lattices, and the Cryptography Incident Review Group
+recommended the highest security level each application supports and combining schemes built on different
+mathematics. Update signatures were Slate's one reliance on a structured lattice (ML-DSA-65, D-11), so the
+maintainer approved D-13: ML-DSA-87 instead of ML-DSA-65, plus SLH-DSA-SHA2-256s (FIPS 205, resting on SHA-2 alone).
+
+| Part | Built | Key files | Tests |
+| --- | --- | --- | --- |
+| Native | `scc_slhdsa_verify` (FIPS 205 pure, context, exact RFC 9909 SPKI and 29792-byte signature, standard context, not refused by the latch); ML-DSA-87 was already there; ACVP SLH-DSA-SHA2-256s sigVer vectors tcId 309, 310, 314; build checks `ossl_slh_dsa_verify` and builds the 3.5.9 `openssl` command beside libcrypto (tests and tools only) | `native/src/slate_crypto_core.c`, `binding.c`, `index.ts`, `test/vectors/slhdsa/`, `scripts/build-openssl.mjs` | `kat.c` (D-13 checks), `pq.test.ts`, `surface.test.ts`, `crossCheck.sh` |
+| Verifier | Version 3, `<file>.pq3.sig`, `ml-dsa-87+slh-dsa-sha2-256s+ed25519`; each component signs `"slate-update/v3\|…\|" ‖ keyId ‖ "\|" ‖ M`, context `"slate-update"` for both PQ components; the strongest pinned version decides which file is fetched and only its keys count | `update/signature.ts`, `verifier.ts` | `signature.test.ts`, `verifier.test.ts`: T-PQ-V3-01…04 |
+| Signer | Writes `.sig`, `.pq.sig` and `.pq3.sig` for every file; refuses without any of the four keys, without a runtime that signs each algorithm with a context, or when the keys are not pinned in their key's shape (the v2 pair as `V2_ROLLOVER_KEY`, the v3 triple as the pinned key) | `scripts/sign-update.mjs` | `signRelease.test.ts`: T-PQ-V3-01, -04, -05 |
+| Self-test | `POST-MLDSA87-VERIFY`, `POST-SLHDSA-VERIFY`, reported as outside the module | `vault/selftest/{vectors,post,report}.ts` | `post.test.ts`, `post.mutation.test.ts`: T-PQ-V3-06 |
+| UI and logs | Readiness row "ML-DSA-87 + SLH-DSA + Ed25519 (post-quantum)"; the cryptographic-module row names SLH-DSA and FIPS 205; the diagnostic log records the required update signature | `quantumReadinessText.ts`, `cryptoModuleText.ts`, `log/pqState.ts` | unit tests, `e2e/ui/security.ui.spec.ts`, `e2e/update.spec.ts` (T-PQ-V3-07) |
+
+v3 key id `83cd47a05ba9662c` (SHA-256 over the Ed25519, ML-DSA-87 and SLH-DSA SPKIs; the Ed25519 component is the
+existing key). New invariant **INV-PQ-10**: a v3-pinned build never accepts a signature missing a component, and never
+a v2 `.pq.sig` or an Ed25519-only `.sig` alone.
+
+**Rollover.** Installs from 0.4.0 to 0.8.x pin `f26ba10dc0f0f651` and fetch `.pq.sig`. Every release keeps signing
+`.sig` and `.pq.sig` with the existing keys beside `.pq3.sig`, so those installs update into the first build pinning
+the v3 key; from then on only `.pq3.sig` counts. The signer test signs a release and runs both an old-pinned and a
+new-pinned verifier against it, then removes the `.pq3.sig` files and checks only the old one still accepts.
+
+**Signing runtime.** Node 24.23 (OpenSSL 3.5.9) signs ML-DSA-87 and SLH-DSA-SHA2-256s with a context in
+`node:crypto` (SLH-DSA since Node 24.8), so the release job signs everything in Node; a dry run with test keys verified
+both components through `@slate/native`. Electron's BoringSSL and Node 22 have no SLH-DSA, so the signer can hand
+that component to an OpenSSL 3.5+ command named by `SLATE_OPENSSL`; the tests use the one the native build makes.

@@ -1,10 +1,13 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { spyOnNative } from '../../../test/nativeSpy'
-import { FAKE_HYBRID_KEY, fakeEd25519Sign, fakeFeed, pqSigFile } from './fakeBackend'
+import { FAKE_HYBRID3_KEY, FAKE_HYBRID_KEY, fakeEd25519Sign, fakeFeed, pq3SigFile, pqSigFile } from './fakeBackend'
+import { FAKE_MLDSA87_SIGS, FAKE_SLHDSA_SIGS } from './fakeHybrid3Key'
 import { FAKE_MLDSA65_SIGS } from './fakeHybridKey'
 import {
   artifactMessage,
+  HYBRID3_ALG,
+  hybrid3Message,
   hybridMessage,
   keyIdOf,
   manifestMessage,
@@ -12,13 +15,22 @@ import {
   parseSignatureFile,
   pinnedKeyId,
   PINNED_UPDATE_KEYS,
+  requiredVersion,
+  signatureName,
   UpdateSignatureError,
+  V2_ROLLOVER_KEY,
   verifyDetached,
   type Ed25519UpdateKey,
   type PinnedUpdateKey,
 } from './signature'
 
 const calls = spyOnNative()
+const HYBRID_ALG_V2 = 'ml-dsa-65+ed25519'
+const PINNED3 = () => {
+  const k = PINNED_UPDATE_KEYS[0]!
+  if (k.alg !== HYBRID3_ALG) throw new Error('signature.ts pins no v3 key')
+  return k
+}
 
 /** The Ed25519 key pinned since C12; the hybrid key keeps it as its classical half. */
 const MAINTAINER_ED25519_PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA70VVxESJ9WwQlDz5/HTCWdyhiNLtEHvkul0LK7SfdXY=\n-----END PUBLIC KEY-----\n'
@@ -61,15 +73,32 @@ describe('update signatures (C12)', () => {
   it('pins the maintainer key, an Ed25519 SPKI with a stable key id, now inside the hybrid key (D-12)', () => {
     expect(PINNED_UPDATE_KEYS.length).toBeGreaterThan(0)
     const first = PINNED_UPDATE_KEYS[0]!
-    expect(first.alg).toBe('ml-dsa-65+ed25519')
-    expect(first.alg === 'ml-dsa-65+ed25519' && keyIdOf(first.ed25519Pem)).toBe(keyIdOf(MAINTAINER_ED25519_PEM))
-    // The ML-DSA-65 half is the key from the maintainer's ceremony (§4.8 D-12), by SHA-256 of its DER SPKI.
-    expect(first.alg === 'ml-dsa-65+ed25519' && createHash('sha256').update(Buffer.from(first.mldsa65SpkiB64, 'base64')).digest('hex')).toBe(
+    // Since D-13 the pinned hybrid key is v3; its classical component is still the C12 Ed25519 key.
+    expect(first.alg).toBe('ml-dsa-87+slh-dsa-sha2-256s+ed25519')
+    expect(first.alg !== 'ed25519' && keyIdOf(first.ed25519Pem)).toBe(keyIdOf(MAINTAINER_ED25519_PEM))
+    // The v2 key from the maintainer's ceremony (§4.8 D-12) is kept for signing only, by SHA-256 of its ML-DSA-65 SPKI.
+    expect(createHash('sha256').update(Buffer.from(V2_ROLLOVER_KEY.mldsa65SpkiB64, 'base64')).digest('hex')).toBe(
       '617c0ee26218b5ebfac25d1d0f3b8cef4b1a3be67cabcd08bd9d12b00321995c',
     )
+    expect(keyIdOf(V2_ROLLOVER_KEY.ed25519Pem)).toBe(keyIdOf(MAINTAINER_ED25519_PEM))
+    expect(pinnedKeyId(V2_ROLLOVER_KEY)).toBe('f26ba10dc0f0f651')
     expect(pinnedKeyId(first)).toMatch(/^[0-9a-f]{16}$/)
-    // INV-PQ-8: the hybrid pin makes an Ed25519-only key unreachable, so production pins none.
-    expect(PINNED_UPDATE_KEYS.every((k) => k.alg === 'ml-dsa-65+ed25519')).toBe(true)
+    // INV-PQ-8 and INV-PQ-10: the v3 pin makes Ed25519-only and v2 keys unreachable, so production pins neither.
+    expect(PINNED_UPDATE_KEYS.every((k) => k.alg === 'ml-dsa-87+slh-dsa-sha2-256s+ed25519')).toBe(true)
+  })
+
+  it('D-13: pins the v3 key from the maintainer\'s offline ceremony, id 83cd47a05ba9662c, and the v2 key is not trusted', () => {
+    const first = PINNED_UPDATE_KEYS[0]!
+    expect(first.alg === HYBRID3_ALG && createHash('sha256').update(Buffer.from(first.mldsa87SpkiB64, 'base64')).digest('hex')).toBe(
+      '5ffca2c9dc7ec74ba2c7f78e718e827b33ac3d5a7cdd88ebef86b358604a5038',
+    )
+    expect(first.alg === HYBRID3_ALG && createHash('sha256').update(Buffer.from(first.slhdsaSpkiB64, 'base64')).digest('hex')).toBe(
+      'b3bc2f14689f451cce7965aec503770ebb1a2d50ce981653f965b8f9f8ece7e6',
+    )
+    expect(pinnedKeyId(first)).toBe('83cd47a05ba9662c')
+    expect(requiredVersion(PINNED_UPDATE_KEYS)).toBe(3)
+    expect(signatureName('latest-mac.yml', PINNED_UPDATE_KEYS)).toBe('latest-mac.yml.pq3.sig')
+    expect(PINNED_UPDATE_KEYS.some((k) => pinnedKeyId(k) === pinnedKeyId(V2_ROLLOVER_KEY))).toBe(false)
   })
 
   it('verifies a manifest signed by a pinned key', () => {
@@ -186,6 +215,83 @@ describe('update signatures (C12)', () => {
       const ed25519Pem = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
       const other: PinnedUpdateKey = { ...FAKE_HYBRID_KEY, ed25519Pem }
       expect(() => verifyDetached(feedM(), goodPq(), [other])).toThrow(/not pinned/)
+    })
+  })
+
+  describe('v3 ml-dsa-87+slh-dsa-sha2-256s+ed25519 (D-13)', () => {
+    const keyId3 = () => pinnedKeyId(FAKE_HYBRID3_KEY)
+    const parts = (over: { ed25519?: string; mldsa87?: string; slhdsa?: string } = {}) => ({
+      ed25519: fakeEd25519Sign(hybrid3Message(keyId3(), feedM())),
+      mldsa87: FAKE_MLDSA87_SIGS[LINUX]!,
+      slhdsa: FAKE_SLHDSA_SIGS[LINUX]!,
+      ...over,
+    })
+    const good3 = () => pq3SigFile(keyId3(), parts())
+
+    it('T-PQ-V3-01: a feed signed by the pinned v3 test key verifies; the key id binds all three components', () => {
+      expect(verifyDetached(feedM(), good3(), [FAKE_HYBRID3_KEY])).toBe(keyId3())
+      expect(keyId3()).toBe('32d1440e2f3eb5e3')
+      expect(new TextDecoder().decode(hybrid3Message(keyId3(), new TextEncoder().encode('M')))).toBe(`slate-update/v3|ml-dsa-87+slh-dsa-sha2-256s+ed25519|${keyId3()}|M`)
+    })
+
+    it('T-PQ-V3-02 (INV-PQ-10): each component corrupted, or left out, is refused; no two of the three are enough', () => {
+      const p = parts()
+      expect(() => verifyDetached(feedM(), pq3SigFile(keyId3(), { ...p, ed25519: corrupt(p.ed25519) }), [FAKE_HYBRID3_KEY])).toThrow(/Ed25519 .*does not verify/)
+      expect(() => verifyDetached(feedM(), pq3SigFile(keyId3(), { ...p, mldsa87: corrupt(p.mldsa87) }), [FAKE_HYBRID3_KEY])).toThrow(/ML-DSA-87 .*does not verify/)
+      expect(() => verifyDetached(feedM(), pq3SigFile(keyId3(), { ...p, slhdsa: corrupt(p.slhdsa) }), [FAKE_HYBRID3_KEY])).toThrow(/SLH-DSA .*does not verify/)
+      for (const drop of ['ed25519', 'mldsa87', 'slhdsa'] as const) {
+        const { [drop]: _gone, ...rest } = p
+        expect(() => verifyDetached(feedM(), pq3SigFile(keyId3(), rest), [FAKE_HYBRID3_KEY]), drop).toThrow(/needs exactly the ed25519, mldsa87 and slhdsa signatures/)
+      }
+    })
+
+    it('T-PQ-V3-03 (INV-PQ-10): with a v3 key pinned, a valid v2 .pq.sig or v1 .sig alone is refused, whatever else is pinned', () => {
+      const classic = keyPair()
+      const v1 = sigFile('ed25519', classic.key, classic.signBytes(feedM()))
+      expect(verifyDetached(feedM(), goodPq(), [FAKE_HYBRID_KEY])).toBe(keyId())
+      for (const keys of [[FAKE_HYBRID3_KEY], [FAKE_HYBRID_KEY, FAKE_HYBRID3_KEY], [FAKE_HYBRID3_KEY, classic.key, FAKE_HYBRID_KEY]]) {
+        expect(signatureName(LINUX, keys)).toBe(`${LINUX}.pq3.sig`)
+        expect(() => verifyDetached(feedM(), goodPq(), keys)).toThrow(/v3 signature missing \(got a version 2/)
+        expect(() => verifyDetached(feedM(), v1, keys)).toThrow(/v3 signature missing \(got a version 1/)
+      }
+    })
+
+    it('a component signature over M, or bound to another key id, is refused (domain separation)', () => {
+      const p = parts()
+      expect(() => verifyDetached(feedM(), pq3SigFile(keyId3(), { ...p, ed25519: fakeEd25519Sign(feedM()) }), [FAKE_HYBRID3_KEY])).toThrow(/Ed25519 .*does not verify/)
+      expect(() => verifyDetached(feedM(), pq3SigFile(keyId3(), { ...p, mldsa87: FAKE_MLDSA87_SIGS[`unbound:${LINUX}`]! }), [FAKE_HYBRID3_KEY])).toThrow(/ML-DSA-87 .*does not verify/)
+      expect(() => verifyDetached(feedM(), pq3SigFile(keyId3(), { ...p, slhdsa: FAKE_SLHDSA_SIGS[`unbound:${LINUX}`]! }), [FAKE_HYBRID3_KEY])).toThrow(/SLH-DSA .*does not verify/)
+      // The v2 domain is not the v3 one: an Ed25519 signature over the v2 M' fails under v3.
+      expect(() => verifyDetached(feedM(), pq3SigFile(keyId3(), { ...p, ed25519: fakeEd25519Sign(hybridMessage(keyId3(), feedM())) }), [FAKE_HYBRID3_KEY])).toThrow(/Ed25519 .*does not verify/)
+    })
+
+    it('a malformed .pq3.sig is refused before any verify call', () => {
+      const good = JSON.parse(good3()) as Record<string, unknown>
+      const sig = good.sig as Record<string, string>
+      const before = [calls.get('mldsaVerify') ?? 0, calls.get('slhdsaVerify') ?? 0]
+      const bad = [
+        good3() + ' '.repeat(64 * 1024),
+        JSON.stringify({ ...good, extra: 1 }),
+        JSON.stringify({ ...good, version: 2 }),
+        JSON.stringify({ ...good, alg: HYBRID_ALG_V2 }),
+        JSON.stringify({ ...good, keyId: 'ABC' }),
+        JSON.stringify({ ...good, sig: { ...sig, mldsa65: sig.mldsa87 } }),
+        JSON.stringify({ ...good, sig: { ...sig, slhdsa: sig.slhdsa!.slice(0, -8) } }),
+        JSON.stringify({ ...good, sig: { ...sig, mldsa87: 'AAAA' } }),
+        JSON.stringify({ ...good, sig: { ...sig, ed25519: '!!' } }),
+        'not json',
+      ]
+      for (const text of bad) expect(() => verifyDetached(feedM(), text, [FAKE_HYBRID3_KEY]), text.slice(0, 80)).toThrow(UpdateSignatureError)
+      expect(() => verifyDetached(feedM(), good3() + ' '.repeat(64 * 1024), [FAKE_HYBRID3_KEY])).toThrow(/too large/)
+      expect([calls.get('mldsaVerify') ?? 0, calls.get('slhdsaVerify') ?? 0]).toEqual(before)
+      verifyDetached(feedM(), good3(), [FAKE_HYBRID3_KEY])
+      expect([calls.get('mldsaVerify'), calls.get('slhdsaVerify')]).toEqual([before[0]! + 1, before[1]! + 1])
+    })
+
+    it('a v3 signature by a key that is not pinned, or by a key with another SLH-DSA component, is refused', () => {
+      const ed25519Pem = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString()
+      expect(() => verifyDetached(feedM(), good3(), [{ ...FAKE_HYBRID3_KEY, ed25519Pem }])).toThrow(/not pinned/)
+      expect(() => verifyDetached(feedM(), good3(), [{ ...FAKE_HYBRID3_KEY, slhdsaSpkiB64: PINNED3().slhdsaSpkiB64 }])).toThrow(/not pinned/)
     })
   })
 })

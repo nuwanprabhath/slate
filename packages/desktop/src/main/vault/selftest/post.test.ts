@@ -29,6 +29,12 @@ describe('power-up self-test (T-POST-01)', () => {
     expect(r.failed).toEqual([])
   })
 
+  it('T-PQ-V3-06: a full POST runs the v3 update signature checks, POST-MLDSA87-VERIFY and POST-SLHDSA-VERIFY, and passes', async () => {
+    const r = await runPost({ native: dbModule().native, requireFips: testHasProvider })
+    expect(r.ran).toEqual(expect.arrayContaining(['POST-MLDSA87-VERIFY', 'POST-SLHDSA-VERIFY']))
+    expect(r.failed).toEqual([])
+  })
+
   it('T-PQ-A4-03: the whole run, with the ML-DSA check, stays under the budget assertion', async () => {
     const r = await runPost({ native: dbModule().native, requireFips: testHasProvider })
     expect(r.ms).toBeLessThan(1000)
