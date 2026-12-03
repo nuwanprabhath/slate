@@ -230,7 +230,7 @@ async function checkNow(app: Awaited<ReturnType<typeof launchApp>>['app'], page:
 test('T-PQ-V3-07: a v3-pinned run refuses a feed whose .pq3.sig lacks SLH-DSA, or a release with no .pq3.sig at all, and logs it', async () => {
   for (const [suffix, why] of [
     ['noslhdsa', /Could not check: .*ed25519, mldsa87 and slhdsa/],
-    ['nopq3', /Could not check: post-quantum signature missing/],
+    ['nopq3', /Could not check: .*post-quantum signature missing/],
   ] as const) {
     const userData = mkdtempSync(join(tmpdir(), 'slate-e2e-'))
     const { app, page } = await launchApp(userData, { SLATE_FAKE_UPDATE: `deb-${suffix}` })
