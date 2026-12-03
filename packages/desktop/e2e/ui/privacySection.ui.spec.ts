@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, MOD, test } from '../fixtures'
 import type { PrivacyStatus } from '../../src/shared/api'
 import { reviewUi } from './review'
-import { stubInvoke } from './states'
+import { stubInvoke, stubInvokeError } from './states'
 
 async function openPrivacy(p: Page): Promise<void> {
   if (!(await p.getByTestId('settings-dialog').isVisible())) await p.keyboard.press(`${MOD}+,`)
@@ -90,6 +90,46 @@ test('UI: Privacy purge result, the database rewritten and what it freed', async
     await expect(p.getByTestId('privacy-data-note')).toContainText('The database was rewritten and is 46.0 MB smaller.')
     await expect(p.getByTestId('privacy-purge')).toBeEnabled()
   } })
+})
+
+test('UI: Privacy purge busy, the database being rewritten', async ({ app, page }) => {
+  test.setTimeout(300_000)
+  await expect(page.getByTestId('canvas')).toBeVisible()
+  // Main never answers, so the busy state holds while it is looked at.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('privacy:purge')
+    ipcMain.handle('privacy:purge', () => new Promise(() => undefined))
+  })
+  await reviewUi(app, page, 'privacy purge busy', { scroll, close, open: async (p) => {
+    await openPrivacy(p)
+    await p.getByTestId('privacy-purge').click()
+    await p.getByTestId('privacy-purge-confirm-yes').click()
+    await expect(p.getByTestId('privacy-data-note')).toHaveText('Purging and rewriting the database…')
+    await expect(p.getByTestId('privacy-purge')).toBeDisabled()
+    await expect(p.getByTestId('privacy-export')).toBeDisabled()
+  } })
+})
+
+/** Main's own refusals (compactNotes.ts, migrateToEncrypted.ts), word for word: nothing was purged or rewritten. */
+const PURGE_REFUSALS: Array<[string, string]> = [
+  ['encryption in progress', 'Wait for the encryption in progress to finish, then purge again.'],
+  ['low disk', 'Compacting the notes needs 1843 MB free on the disk, and 212 MB is free. Free some space and try again.'],
+  ['notes open elsewhere', "Another program has your notes open (for example an AI agent's slate-mcp). Close it and try again."],
+]
+
+test('UI: Privacy purge refused: encryption in progress, low disk, another program holds the notes', async ({ app, page }) => {
+  test.setTimeout(600_000)
+  await expect(page.getByTestId('canvas')).toBeVisible()
+  for (const [name, message] of PURGE_REFUSALS) {
+    await stubInvokeError(app, 'privacy:purge', message)
+    await reviewUi(app, page, `privacy purge refused ${name}`, { scroll, close, open: async (p) => {
+      await openPrivacy(p)
+      await p.getByTestId('privacy-purge').click()
+      await p.getByTestId('privacy-purge-confirm-yes').click()
+      await expect(p.getByTestId('privacy-data-note')).toHaveText(`Could not purge: ${message}`)
+      await expect(p.getByTestId('privacy-purge')).toBeEnabled()
+    } })
+  }
 })
 
 test('UI: Privacy erase edit history, offered for a page never synced, then done', async ({ app, page }) => {
