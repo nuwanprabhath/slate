@@ -114,7 +114,7 @@ test('UI: Privacy purge busy, the database being rewritten', async ({ app, page 
 const PURGE_REFUSALS: Array<[string, string]> = [
   ['encryption in progress', 'Wait for the encryption in progress to finish, then purge again.'],
   ['low disk', 'Compacting the notes needs 1843 MB free on the disk, and 212 MB is free. Free some space and try again.'],
-  ['notes open elsewhere', "Another program has your notes open (for example an AI agent's slate-mcp). Close it and try again."],
+  ['notes open elsewhere', "Another program has your notes open (for example an AI agent's slate‑mcp). Close it and try again."],
 ]
 
 test('UI: Privacy purge refused: encryption in progress, low disk, another program holds the notes', async ({ app, page }) => {
