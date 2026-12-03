@@ -14,6 +14,9 @@ before you tag `v0.2.0`.
   Ed25519 private key the lead generated outside the repository). The environment allows only `v*` tags to deploy,
   and `release.yml`'s publish job names it; a repository secret would also work but reaches every workflow. Without it the release cannot sign the update feeds, and no running 0.2.x app will accept
   the update (unsigned updates are never accepted, `decisions.md`).
+- [x] **The post-quantum signing keys are set** as `release` environment secrets (0.9.0, D-13): `SLATE_UPDATE_SIGNING_KEY_MLDSA`
+  (ML-DSA-65, for installs 0.4.0–0.8.x), `SLATE_UPDATE_SIGNING_KEY_MLDSA87` and `SLATE_UPDATE_SIGNING_KEY_SLHDSA`
+  (set 2026-12-03). The signer refuses to run without all four keys, so a release never goes out without `.pq.sig` and `.pq3.sig`.
 - [x] **Guard-change batch confirmed.** In the main checkout, run `scripts/agents/merge-wp.sh --confirm-guard-changes`,
   read every commit and guard-file diff it prints, and allow the Keychain dialog. The pre-push hook refuses a push of
   main until you have.

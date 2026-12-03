@@ -16,7 +16,7 @@ export type MigrationStep = (typeof MIGRATION_STEPS)[number]
 
 export class OtherProgramHasNotesOpen extends Error {
   constructor() {
-    super("Another program has your notes open (for example an AI agent's slate-mcp). Close it and try again.")
+    super("Another program has your notes open (for example an AI agent's slate‑mcp). Close it and try again.")
     this.name = 'OtherProgramHasNotesOpen'
   }
 }
