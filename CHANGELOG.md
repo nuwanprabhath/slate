@@ -6,6 +6,17 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Build tooling only (nothing here ships in the app): the packaging toolchain's minimatch moves from 11.0.3 to
+  11.0.9 (quadratic pattern compile time, GHSA-cf2h-pxjq-68xw; `escape()` mismatch, GHSA-c859-jr93-m5j4; pattern
+  cache growth, GHSA-hqmv-qgp3-jx75), and the lint toolchain's from 11.0.1 to 11.0.9. Its old override there matched
+  nothing any more and is gone.
+- The packaging toolchain's tar moves from 7.5.22 to 7.5.24 (GHSA-ph3c-p786-j4rp). Its other advisories are fixed only
+  in tar 8, which node-gyp cannot use yet: node-gyp 12 and 13 call tar 7's streaming extract, so with tar 8 forced in,
+  downloading the Node and Electron headers fails ("extract needs input or file"). tar stays on 7 until node-gyp moves
+  to tar 8.
+
 ## [0.9.0] - 2026-12-03
 
 Post-quantum update signatures that rest on three kinds of maths, a purge that really shrinks the database, the sync memory leak the nightly found, and Dependabot's minor updates (loro-crdt 1.18, Electron 45.4.1, TipTap 3.35).
