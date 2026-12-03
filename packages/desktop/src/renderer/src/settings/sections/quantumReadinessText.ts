@@ -121,12 +121,19 @@ export function checkStatusText(check: CheckState, ctx: { sync: SyncTarget | nul
   }
 }
 
+/** v3 rests on three kinds of mathematics (lattices, hashes, elliptic curves); an update must break all three. */
+const SIGNATURE_TEXT: Record<PqReadiness['updateSignature'], string> = {
+  ed25519: 'Ed25519',
+  'ml-dsa-65+ed25519': 'ML-DSA-65 + Ed25519 (post-quantum)',
+  'ml-dsa-87+slh-dsa-sha2-256s+ed25519': 'ML-DSA-87 + SLH-DSA + Ed25519 (post-quantum)',
+}
+
 export function quantumReadinessText(r: PqReadiness, now = Date.now(), locale?: string): QuantumReadinessText {
   return {
     rows: [
       { id: 'at-rest', label: 'Notes on this computer and in sync', value: 'AES-256: resistant to known quantum attacks' },
       { id: 'vault', label: 'Vault format', value: vaultText(r.vault), ...(r.vault.kind === 'header' && r.vault.upgrade === 'waiting-devices' && r.vault.version === 2 ? { help: READY_HELP } : {}) },
-      { id: 'signature', label: 'Update signatures', value: r.updateSignature === 'ml-dsa-65+ed25519' ? 'ML-DSA-65 + Ed25519 (post-quantum)' : 'Ed25519' },
+      { id: 'signature', label: 'Update signatures', value: SIGNATURE_TEXT[r.updateSignature] },
     ],
     transports: r.transports.map((o) => ({ remote: remoteLabel(o.remote), text: transportText(o), detail: transportDetail(o, now, locale) })),
     vaultAction: r.vault.kind === 'header' && r.vault.version === 1 ? UPGRADE_ACTION : null,

@@ -68,7 +68,7 @@ const OBS = { remote: 'git-ssh:github.com', transport: 'ssh', source: 'probe', a
 const READY: PqReadiness = { atRest: 'symmetric-256', vault: { kind: 'none' }, transports: [], updateSignature: 'ed25519', plaintextSync: false, requirePq: false }
 const header = (version: 1 | 2 | 3, upgrade: 'none' | 'waiting-devices' | 'running' | 'offer-v1' | 'done', devices?: string[]): PqReadiness['vault'] => ({ kind: 'header', version, upgrade, ...(devices ? { waiting: { reason: 'devices' as const, devices } } : {}) })
 const STATES: Array<[string, PqReadiness]> = [
-  ['v3 hybrid', { ...READY, vault: header(3, 'done'), transports: [{ ...OBS, kex: 'mlkem768x25519-sha256', pq: 'hybrid' }], updateSignature: 'ml-dsa-65+ed25519' }],
+  ['v3 hybrid', { ...READY, vault: header(3, 'done'), transports: [{ ...OBS, kex: 'mlkem768x25519-sha256', pq: 'hybrid' }], updateSignature: 'ml-dsa-87+slh-dsa-sha2-256s+ed25519' }],
   [
     'v2 waiting classical',
     {
@@ -103,6 +103,7 @@ test('T-PQ-D1-03: UI: Post-quantum readiness', async () => {
         open: async (p) => {
           await openSecurity(p)
           await expect(p.getByTestId('security-pq')).toBeVisible()
+          if (readiness.updateSignature === 'ml-dsa-87+slh-dsa-sha2-256s+ed25519') await expect(p.getByTestId('security-pq')).toContainText('ML-DSA-87 + SLH-DSA + Ed25519 (post-quantum)')
           await p.getByTestId('security-pq').scrollIntoViewIfNeeded()
         },
       })
@@ -207,10 +208,10 @@ test('T-PQ-D3-03: UI: Cryptographic module post-quantum row', async () => {
   const { app, page } = await unlockedApp()
   try {
     const real = await page.evaluate(() => window.slate.vault.moduleStatus())
-    const base: CryptoModuleStatus = { ...real, available: true, problem: null, errorState: false, postMs: 41, libcrypto: 'OpenSSL 3.5.9 30 Sep 2026', secureHeapLocked: true, pqAlgorithms: ['ML-KEM-768', 'ML-DSA-65'], pqInFipsBoundary: false }
+    const base: CryptoModuleStatus = { ...real, available: true, problem: null, errorState: false, postMs: 41, libcrypto: 'OpenSSL 3.5.9 30 Sep 2026', secureHeapLocked: true, pqAlgorithms: ['ML-KEM-768', 'ML-KEM-1024', 'ML-DSA-65', 'ML-DSA-87', 'SLH-DSA-SHA2-256s'], pqInFipsBoundary: false }
     const states: Array<[string, CryptoModuleStatus, string]> = [
       ['approved', { ...base, approvedMode: true, development: false }, 'Not in the validated module'],
-      ['development', { ...base, approvedMode: false, development: true }, 'outside the validated module'],
+      ['development', { ...base, approvedMode: false, development: true }, 'ML-KEM, ML-DSA, SLH-DSA available'],
     ]
     for (const [name, status, text] of states) {
       await stubInvoke(app, 'vault:module-status', status)

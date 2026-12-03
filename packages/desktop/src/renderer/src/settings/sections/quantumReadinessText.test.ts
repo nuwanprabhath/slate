@@ -26,6 +26,10 @@ describe('quantumReadinessText', () => {
     expect(t.notice).toBeNull()
     expect(t.vaultAction).toBeNull()
   })
+  it('the v3 update signature names all three components', () => {
+    const r: PqReadiness = { ...fixtures['v3Hybrid']!, updateSignature: 'ml-dsa-87+slh-dsa-sha2-256s+ed25519' }
+    expect(value(r, 'signature')?.value).toBe('ML-DSA-87 + SLH-DSA + Ed25519 (post-quantum)')
+  })
   it('T-PQ-D1-01: v2 waiting for devices, classical connection', () => {
     const r = fixtures['v2WaitingClassical']!
     const t = quantumReadinessText(r)

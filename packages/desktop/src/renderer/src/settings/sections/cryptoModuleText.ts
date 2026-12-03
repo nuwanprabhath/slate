@@ -1,16 +1,16 @@
 import type { CryptoModuleStatus } from '../../../../shared/api'
 
-const PQ_FAMILIES = ['ML-KEM', 'ML-DSA'] as const
+const PQ_FAMILIES = ['ML-KEM', 'ML-DSA', 'SLH-DSA'] as const
 
 /**
- * The "Post-quantum algorithms" row (PQ-D3, INV-PQ-9). The validated provider (CMVP #4985) predates FIPS 203 and 204,
+ * The "Post-quantum algorithms" row (PQ-D3, INV-PQ-9). The validated provider (CMVP #4985) predates FIPS 203, 204 and 205,
  * so these algorithms run in the build's ordinary OpenSSL and never inside the module, whatever `pqInFipsBoundary`
  * says: the text has no branch that places them inside.
  */
 function pqRow(s: CryptoModuleStatus): string {
   const families = PQ_FAMILIES.filter((f) => s.pqAlgorithms.some((a) => a.startsWith(f)))
   if (families.length === 0) return 'Not available in this build'
-  if (s.approvedMode) return `Not in the validated module: CMVP #${s.cmvp} predates FIPS 203 and FIPS 204`
+  if (s.approvedMode) return `Not in the validated module: CMVP #${s.cmvp} predates FIPS 203, FIPS 204 and FIPS 205`
   const version = /OpenSSL (\d+\.\d+\.\d+)/.exec(s.libcrypto ?? '')?.[1]
   return `${families.join(', ')} available (${version ? `OpenSSL ${version}, ` : ''}outside the validated module)`
 }
