@@ -7,6 +7,7 @@ import { LoroDoc } from 'loro-crdt'
 import { importParts, PageDoc } from '@slate/core'
 import type { PurgeReport, PurgeScope } from '../../shared/api'
 import type { BlobStore } from '../blobs'
+import { compactionSpaceNeeded, NotEnoughSpace } from '../db/migrateToEncrypted'
 import { log, securityLog } from '../log/logger'
 import { liveBackupDirs, ONE2HTML_TMP_PREFIX } from '../onenote/backup'
 import type { SearchIndex } from '../search/searchIndex'
@@ -46,6 +47,11 @@ export interface RetentionDeps {
   strict: () => boolean
   /** `os.tmpdir()`, where `slate-one2html-*` and `slate-theme-*` folders are left by a crash. */
   tmpDir: string
+  /**
+   * Rewrites the database as a fresh file (db/compactNotes.ts): closes the services, compacts, reopens them. Resolves
+   * to the file's size before and after, in bytes.
+   */
+  compact: () => Promise<{ before: number; after: number }>
 }
 
 export interface Retention {
@@ -149,13 +155,12 @@ export function createRetention(deps: RetentionDeps, options: RetentionOptions =
 
   const purgeCaches = async (report: PurgeReport): Promise<void> => {
     const store = deps.store()
-    const need = store.sizeBytes()
+    const need = compactionSpaceNeeded(store.sizeBytes())
     const free = freeBytes(deps.dataDir)
-    if (free < need) {
-      throw new Error(`Compacting the notes needs ${Math.ceil(need / 1024 / 1024)} MB free on the disk, and ${Math.floor(free / 1024 / 1024)} MB is free. Free some space and try again.`)
-    }
-    // No sync run reads an image or a row while they are removed and the file is rewritten. whilePaused nests, so a
-    // pause a vault migration holds is still in place afterwards.
+    // Before anything is removed: a purge that cannot compact does nothing (compaction checks again with the file's size).
+    if (free < need) throw new NotEnoughSpace(need, free)
+    // No sync run reads an image or a row while they are removed. whilePaused nests, so a pause a vault migration holds
+    // is still in place afterwards.
     await deps.sync().whilePaused(async () => {
       const { referenced, pending } = imageReferences(store)
       report.blobs = deps.blobs().sweep(referenced, pending)
@@ -164,10 +169,11 @@ export function createRetention(deps: RetentionDeps, options: RetentionOptions =
       store.optimizeSearch()
       // searchIndex.ts's PROGRESS_KEY: a build cut short would otherwise resume past pages just cleared.
       store.setSyncMeta('search.progress', new Uint8Array())
-      const before = store.sizeBytes()
-      store.vacuum()
-      report.bytesFreed = Math.max(0, before - store.sizeBytes())
     })
+    // A fresh copy of the file (GDPR-04): no free page of it keeps text deleted before secure_delete (0.8). It closes and
+    // reopens the services, so it runs outside the pause above, and the services read below are the reopened ones.
+    const { before, after } = await deps.compact()
+    report.bytesFreed = Math.max(0, before - after)
     report.tempDirs = await sweepTemp()
     deps.search().ensureBuilt()
   }

@@ -5,6 +5,7 @@ import { CONSENT_FEATURES, DISCLOSURES, type ConsentFeature } from '../../../../
 import { currentSession, pageReload } from '../../currentSession'
 import { errorText } from '../../vault/events'
 import { CheckboxSetting } from '../fields/CheckboxSetting'
+import { purgeResultText } from './purgeText'
 import type { SectionProps } from '../registry'
 import '../../vault/vault.css'
 import './privacySection.css'
@@ -127,9 +128,10 @@ function YourData() {
   const purge = () => {
     setConfirmPurge(false)
     setBusy(true)
+    setNote('Purging and rewriting the database…')
     window.slate.privacy
       .purge('all')
-      .then((r) => setNote(`Purged: ${String(r.blobs)} unused images, ${String(r.tempDirs)} temporary folders, the diagnostic log and the AI activity record.${r.securityLogKept ? ` ${r.securityLogKept}` : ''}`))
+      .then((r) => setNote(purgeResultText(r)))
       .catch((e: unknown) => setNote(`Could not purge: ${errorText(e)}`))
       .finally(() => setBusy(false))
   }
@@ -138,11 +140,14 @@ function YourData() {
       <legend>Your data</legend>
       <p className="settings-help">
         An export is a new folder with every page as Markdown (private boxes too), every image, your settings, the AI activity record, the sync conflicts and the security log. Nothing in
-        it is encrypted, so keep it somewhere safe.
+        it is encrypted, so keep it somewhere safe. A purge also rewrites the notes database as a fresh copy, so text you deleted earlier is gone from the file.
       </p>
       {confirmPurge ? (
         <Confirm testId="privacy-purge-confirm" confirmLabel="Purge" onConfirm={purge} onCancel={() => setConfirmPurge(false)}>
-          <p>Remove the diagnostic log, the AI activity record, unused images, the search index (it is rebuilt) and temporary files, then compact the database?</p>
+          <p>
+            Remove the diagnostic log, the AI activity record, unused images, the search index (it is rebuilt) and temporary files, then rewrite the database as a fresh copy? Your notes close
+            for a moment while it is rewritten.
+          </p>
         </Confirm>
       ) : (
         <div className="settings-actions">

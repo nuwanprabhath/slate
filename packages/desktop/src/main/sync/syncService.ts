@@ -788,6 +788,11 @@ export class SyncService {
     this.paused = false
   }
 
+  /** Whether `pause` holds sync (not `whilePaused`, which its caller releases itself): a reopen carries it over. */
+  get isPaused(): boolean {
+    return this.paused
+  }
+
   /**
    * Runs `fn` with no sync starting, after the run in flight finished. Unlike `pause`/`resume` it nests: a pause
    * someone else holds (the migration's remote claim) is still in place when `fn` ends, even if it throws.

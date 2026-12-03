@@ -69,6 +69,7 @@ import { createEncryptedDataDir } from './vault/testVault'
 import { AdoptWithOldSecret, LOCAL_KEYS_FILE, PENDING_FILE, PREUNLOCK_FILE, PREV_FILE, UNLOCK_FAILED_MESSAGE, UnlockFailed, unlockVault, VAULT_FILE, type UnlockSecret } from './vault/unlock'
 import { initialVaultState, KEY_FILE_MISSING_MESSAGE, notesOpen, VaultStateMachine } from './vault/vaultState'
 import { finishMigrationAtUnlock, Migration, MIGRATION_FILE } from './vault/migration'
+import { compactNotes } from './db/compactNotes'
 import { removeStrayDatabases } from './db/migrateToEncrypted'
 import { checkPassword } from './vault/password'
 import { recoverySaveDialog, refuseRecoveryPath } from './vault/recoveryFile'
@@ -359,6 +360,8 @@ void app.whenReady().then(async () => {
   // Declared before startServices, which re-arms it: the first notes open before the update service exists.
   let updates: ReturnType<typeof createUpdates> | undefined
   const openProfile = (): ProfileId | null => (servicesOpen() ? (services().keyRing?.schedule.profile ?? null) : null)
+  // A compaction closes the services for a moment: a lock asked meanwhile waits for it (lock below).
+  let compacting: Promise<unknown> | null = null
   const retentionDeps: RetentionDeps = {
     store: () => services().store,
     blobs: () => services().blobs,
@@ -371,6 +374,25 @@ void app.whenReady().then(async () => {
       return store ? readSettings(store).gdprStrictMode : true
     },
     tmpDir: tmpdir(),
+    compact: () => {
+      // Holds `busy` (declared below, before any window can ask): no vault change runs while the file is rewritten.
+      const run = compactNotes({
+        busy,
+        migrating: () => vault.state === 'migrating',
+        services,
+        dbFile: () => currentDbFile,
+        flush: () => flushWindows(),
+        stopMcp: () => stopMcp(),
+        startMcp: () => startMcp(),
+        reopen: (keyRing, dbFile) => startServices(keyRing, dbFile, false),
+      }).finally(() => {
+        compacting = null
+        // Quitting during a compaction waits for it, as for a migration (before-quit).
+        if (quitAfterMigration) app.quit()
+      })
+      compacting = run
+      return run
+    },
   }
   const retention = createRetention(retentionDeps)
   let tempSwept = false
@@ -639,6 +661,8 @@ void app.whenReady().then(async () => {
   let quitting: Promise<void> | null = null
   function lock(trigger: LockTrigger): Promise<void> {
     if (vault.state !== 'unlocked' || quitting) return Promise.resolve()
+    // The services are closed while a compaction rewrites the file; it reopens them in a moment, then the lock runs.
+    if (compacting) return compacting.then(() => lock(trigger), () => lock(trigger))
     locking = runLockSequence(trigger)
       .catch((e: unknown) => {
         // A self-test that failed while this lock ran already closed everything (failClosed); its last move

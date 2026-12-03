@@ -30,10 +30,10 @@ import { THROTTLE_FILE } from '../vault/unlockThrottle'
 /**
  * What erasing a history uses of `DocStore`: `replaceWithSnapshot` (one transaction on compact's path that keeps the
  * doc's sequence moving, never remove + append: FX-6), `wasSynced`, `optimizeSearch` (the search index's deletes only
- * mark entries until its segments merge) and `vacuum` (checkpoint, then VACUUM, so the freed pages leave the file and
- * the WAL).
+ * mark entries until its segments merge) and `checkpoint` (the deleted rows are zeros already, `secure_delete`; the
+ * checkpoint drops the WAL's copies of them).
  */
-export type HistoryStore = Pick<DocStore, 'load' | 'wasSynced' | 'replaceWithSnapshot' | 'optimizeSearch' | 'vacuum'>
+export type HistoryStore = Pick<DocStore, 'load' | 'wasSynced' | 'replaceWithSnapshot' | 'optimizeSearch' | 'checkpoint'>
 
 export class SyncIsOn extends Error {
   constructor() {
@@ -131,7 +131,7 @@ export function eraseDocHistory(
   }
   store.replaceWithSnapshot(docId, shallow)
   store.optimizeSearch()
-  store.vacuum()
+  store.checkpoint()
   changed(docId)
 }
 
@@ -158,10 +158,11 @@ const ERASED_FILES: readonly string[] = [...VAULT_FILES, 'msal-cache.bin', 'upda
 const ERASED_DIRS = ['blobs', 'git-sync', 'logs', 'security-log']
 /**
  * The plaintext database and an encrypted one (`slate-<8 hex>.db`), with their journals, and the temp copies a
- * migration or rejoin interrupted mid-way left (`copyAndEncrypt`, `copyAndRekey`): once the vault files are gone,
- * no start would remove them, and the first step's is a plaintext copy of the notes.
+ * migration, rejoin or compaction interrupted mid-way left (`copyAndEncrypt`, `copyAndRekey`, `compactDatabase`'s
+ * `.compact.tmp` and `.compact.old`): once the vault files are gone, no start would remove them, and the first
+ * step's, like a plaintext database's compaction copy, holds the notes in plaintext.
  */
-const DATABASE = /^slate(-[0-9a-f]{8})?\.db((\.enc)?\.tmp)?(-wal|-shm|-journal)?$/
+const DATABASE = /^slate(-[0-9a-f]{8})?\.db((\.enc|\.compact)?\.tmp|\.compact\.old)?(-wal|-shm|-journal)?$/
 /** A `writeJsonAtomic` temp file a crash left beside one of the files above. */
 const ATOMIC_TEMP = /^\.(.+)\.[0-9a-f-]{13}\.tmp$/
 

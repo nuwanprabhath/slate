@@ -1,9 +1,10 @@
 import { env } from '../testHooks'
-import { closeSync, constants, copyFileSync, existsSync, fstatSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { closeSync, constants, copyFileSync, existsSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { LoroDoc } from 'loro-crdt'
 import { BLOB_DATA_TABLE } from '../blobs'
+import { DocStore } from '../store'
 import { readJsonCappedSync } from '../vault/atomic'
 import { toHex, vaultNative } from '../vault/native'
 import type { KeyHandle } from '@slate/native'
@@ -40,11 +41,11 @@ function isBusy(err: unknown): boolean {
   return code.startsWith('SQLITE_BUSY') || code.startsWith('SQLITE_LOCKED')
 }
 
-/** Makes this connection the only one that can use the plaintext database until it is closed (§15 N3). */
-export function holdExclusive(file: string): Database.Database {
+/** Makes this connection the only one that can use the database until it is closed (§15 N3); `key` for an encrypted one. */
+export function holdExclusive(file: string, key: KeyHandle | null = null): Database.Database {
   let db: Database.Database
   try {
-    db = openDatabase(file, null)
+    db = openDatabase(file, key)
   } catch (err) {
     if (isBusy(err)) throw new OtherProgramHasNotesOpen()
     throw err
@@ -299,6 +300,365 @@ export function copyAndRekey(opts: { fromFile: string; fromKey: KeyHandle; outFi
   }
 }
 
+/** Compaction's steps; `afterStep` runs after each (the crash tests snapshot the folder there). */
+export const COMPACT_STEPS = ['hold', 'copy', 'verify', 'detach', 'link', 'swap', 'scrub'] as const
+export type CompactStep = (typeof COMPACT_STEPS)[number]
+
+export class NotEnoughSpace extends Error {
+  constructor(need: number, free: number) {
+    super(`Compacting the notes needs ${Math.ceil(need / 1024 / 1024)} MB free on the disk, and ${Math.floor(free / 1024 / 1024)} MB is free. Free some space and try again.`)
+    this.name = 'NotEnoughSpace'
+  }
+}
+
+export class UnknownTable extends Error {
+  constructor(what: string) {
+    super(`Your notes database holds ${what}, which this version of Slate does not know how to copy; nothing was changed.`)
+    this.name = 'UnknownTable'
+  }
+}
+
+export class CompactVerifyFailed extends Error {
+  constructor(detail: string) {
+    super(`The compacted copy did not match your notes, so it was not used: ${detail}`)
+    this.name = 'CompactVerifyFailed'
+  }
+}
+
+/** The copy is written beside the database, so the disk needs the database's size again plus headroom. */
+export function compactionSpaceNeeded(bytes: number): number {
+  return bytes + Math.max(Math.ceil(bytes / 10), 16 * 1024 * 1024)
+}
+
+/**
+ * One table's copy, every statement a literal (SQL text is never built: the guardrail), so a table nobody listed
+ * here is refused (`UnknownTable`) instead of dropped. The schema of the copy comes from DocStore's own migrations.
+ */
+interface TableCopy {
+  table: string
+  columns: readonly string[]
+  count: (db: Database.Database) => number
+  rows: (db: Database.Database) => IterableIterator<unknown[]>
+  insert: (db: Database.Database) => Database.Statement
+}
+
+const TABLES: readonly TableCopy[] = [
+  {
+    table: 'snapshots',
+    columns: ['doc_id', 'data'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM snapshots').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT doc_id, data FROM snapshots').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO snapshots (doc_id, data) VALUES (?, ?)'),
+  },
+  {
+    table: 'updates',
+    columns: ['id', 'doc_id', 'data', 'origin'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM updates').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT id, doc_id, data, origin FROM updates ORDER BY id').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO updates (id, doc_id, data, origin) VALUES (?, ?, ?, ?)'),
+  },
+  {
+    table: 'settings',
+    columns: ['key', 'value'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM settings').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT key, value FROM settings').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)'),
+  },
+  {
+    table: 'audit',
+    columns: ['id', 'ts', 'tool', 'target', 'outcome'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM audit').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT id, ts, tool, target, outcome FROM audit ORDER BY id').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO audit (id, ts, tool, target, outcome) VALUES (?, ?, ?, ?, ?)'),
+  },
+  {
+    table: 'import_items',
+    columns: ['id', 'last_modified', 'status', 'error'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM import_items').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT id, last_modified, status, error FROM import_items').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO import_items (id, last_modified, status, error) VALUES (?, ?, ?, ?)'),
+  },
+  {
+    table: 'import_map',
+    columns: ['onenote_id', 'slate_id'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM import_map').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT onenote_id, slate_id FROM import_map').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO import_map (onenote_id, slate_id) VALUES (?, ?)'),
+  },
+  {
+    table: 'sync_meta',
+    columns: ['key', 'value'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM sync_meta').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT key, value FROM sync_meta').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?)'),
+  },
+  {
+    table: 'sync_seen',
+    columns: ['item_id', 'etag'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM sync_seen').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT item_id, etag FROM sync_seen').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO sync_seen (item_id, etag) VALUES (?, ?)'),
+  },
+  {
+    table: 'blob_synced',
+    columns: ['name'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM blob_synced').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT name FROM blob_synced').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO blob_synced (name) VALUES (?)'),
+  },
+  {
+    table: 'conflicts',
+    columns: ['id', 'page_id', 'box_id', 'device', 'mine', 'theirs', 'merged', 'at'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM conflicts').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT id, page_id, box_id, device, mine, theirs, merged, at FROM conflicts').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO conflicts (id, page_id, box_id, device, mine, theirs, merged, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
+  },
+  {
+    table: 'notices',
+    columns: ['id', 'ts', 'message'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM notices').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT id, ts, message FROM notices ORDER BY id').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO notices (id, ts, message) VALUES (?, ?, ?)'),
+  },
+  {
+    table: 'transport_observations',
+    columns: ['remote', 'transport', 'kex', 'pq', 'source', 'at'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM transport_observations').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT remote, transport, kex, pq, source, at FROM transport_observations').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO transport_observations (remote, transport, kex, pq, source, at) VALUES (?, ?, ?, ?, ?, ?)'),
+  },
+  {
+    // Inserted row by row into a fresh FTS5 table, the index is rebuilt: none of the old segments' deleted entries come along.
+    table: 'search',
+    columns: ['page_id', 'section_id', 'notebook_id', 'box_id', 'ord', 'text'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM search').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT rowid, page_id, section_id, notebook_id, box_id, ord, text FROM search ORDER BY rowid').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO search (rowid, page_id, section_id, notebook_id, box_id, ord, text) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  },
+  {
+    table: 'doc_heads',
+    columns: ['doc_id', 'local_seq'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM doc_heads').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT doc_id, local_seq FROM doc_heads').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO doc_heads (doc_id, local_seq) VALUES (?, ?)'),
+  },
+  {
+    table: 'seq_counter',
+    columns: ['id', 'seq'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM seq_counter').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT id, seq FROM seq_counter').raw(true).iterate() as IterableIterator<unknown[]>,
+    // Migration 3 seeds this table's one row in the empty copy: the original's replaces it.
+    insert: (db) => db.prepare('INSERT OR REPLACE INTO seq_counter (id, seq) VALUES (?, ?)'),
+  },
+  {
+    table: 'blob_data',
+    columns: ['name', 'mime', 'data'],
+    count: (db) => (db.prepare('SELECT count(*) AS n FROM blob_data').get() as { n: number }).n,
+    rows: (db) => db.prepare('SELECT name, mime, data FROM blob_data').raw(true).iterate() as IterableIterator<unknown[]>,
+    insert: (db) => db.prepare('INSERT INTO blob_data (name, mime, data) VALUES (?, ?, ?)'),
+  },
+]
+
+/** The FTS5 `search` table's own storage: made with the virtual table and filled by its inserts, never copied. */
+const SEARCH_SHADOWS = new Set(['search_data', 'search_idx', 'search_content', 'search_docsize', 'search_config'])
+
+function tableNames(db: Database.Database): string[] {
+  return (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name)
+}
+
+function columnNames(db: Database.Database, table: string): string[] {
+  return (db.prepare('SELECT name FROM pragma_table_info(?) ORDER BY cid').all(table) as Array<{ name: string }>).map((r) => r.name).sort()
+}
+
+/** The tables `db` holds that TABLES copies; throws on any table, or column, it would leave behind. */
+function copiesFor(db: Database.Database): TableCopy[] {
+  const known = new Map(TABLES.map((t) => [t.table, t]))
+  const out: TableCopy[] = []
+  for (const name of tableNames(db)) {
+    if (SEARCH_SHADOWS.has(name)) continue
+    const copy = known.get(name)
+    if (!copy) throw new UnknownTable(`a table named ${JSON.stringify(name)}`)
+    const missing = columnNames(db, name).filter((c) => !copy.columns.includes(c))
+    if (missing.length > 0) throw new UnknownTable(`columns ${missing.join(', ')} in ${name}`)
+    out.push(copy)
+  }
+  return out
+}
+
+function sequences(db: Database.Database): Array<{ name: string; seq: number }> {
+  const has = db.prepare("SELECT 1 AS hit FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'").get() !== undefined
+  return has ? (db.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all() as Array<{ name: string; seq: number }>) : []
+}
+
+/** Every row of `from` into the empty, migrated `to`, in one transaction, AUTOINCREMENT marks included. */
+function copyRows(from: Database.Database, to: Database.Database, copies: readonly TableCopy[]): void {
+  to.transaction(() => {
+    for (const copy of copies) {
+      const insert = copy.insert(to)
+      for (const row of copy.rows(from)) insert.run(...row)
+    }
+    // Rows deleted at the top of an AUTOINCREMENT table leave its mark above max(id); a reader's cursor may be past them.
+    for (const { name, seq } of sequences(from)) {
+      if (to.prepare('UPDATE sqlite_sequence SET seq = ? WHERE name = ?').run(seq, name).changes === 0) to.prepare('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)').run(name, seq)
+    }
+  })()
+}
+
+function verifyCompacted(copy: Database.Database, held: Database.Database, copies: readonly TableCopy[]): void {
+  const integrity = copy.pragma('integrity_check', { simple: true })
+  if (integrity !== 'ok') throw new CompactVerifyFailed(`integrity check: ${String(integrity)}`)
+  const [want, got] = [tableNames(held).join(','), tableNames(copy).join(',')]
+  if (want !== got) throw new CompactVerifyFailed(`tables ${got}, expected ${want}`)
+  if (copy.pragma('user_version', { simple: true }) !== held.pragma('user_version', { simple: true })) throw new CompactVerifyFailed('schema version differs')
+  for (const table of copies) {
+    const [n, m] = [table.count(held), table.count(copy)]
+    if (n !== m) throw new CompactVerifyFailed(`${table.table} has ${m} rows, expected ${n}`)
+  }
+  if (JSON.stringify(sequences(copy)) !== JSON.stringify(sequences(held))) throw new CompactVerifyFailed('AUTOINCREMENT marks differ')
+}
+
+/** The two names compaction writes beside the database: the fresh copy, and a second link to the file it replaces. */
+function compactNames(outFile: string): { tmp: string; old: string } {
+  return { tmp: `${outFile}.compact.tmp`, old: `${outFile}.compact.old` }
+}
+
+function sizeOf(path: string): number {
+  try {
+    return statSync(path).size
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * `${file}.compact.old` once compaction is over: zeroed and unlinked when it is the replaced database, only unlinked
+ * when it is still the live file under a second name (a stop before the swap), and put back if the live name is gone.
+ */
+function dropOldCopy(file: string): void {
+  const { old } = compactNames(file)
+  let o: ReturnType<typeof lstatSync>
+  try {
+    o = lstatSync(old)
+  } catch {
+    return
+  }
+  if (!o.isFile() && !o.isSymbolicLink()) return
+  if (o.isFile() && !existsSync(file)) {
+    renameSync(old, file)
+    return
+  }
+  if (o.isFile()) {
+    const live = statSync(file)
+    if (live.ino !== o.ino || live.dev !== o.dev) scrub(old)
+  }
+  rmSync(old, { force: true })
+}
+
+/**
+ * What a compaction cut short leaves beside `file`, cleared: the fresh copy (scrubbed: for a plaintext database it
+ * holds the notes) and the old link (`dropOldCopy`). The live name always holds a complete database, old or new.
+ */
+export function recoverCompaction(file: string): void {
+  removeTemp(compactNames(file).tmp)
+  dropOldCopy(file)
+}
+
+export interface CompactOptions {
+  file: string
+  /** The database key handle for an encrypted database (the caller owns it), null for the plaintext one. */
+  key: KeyHandle | null
+  /** For tests: the free bytes on the disk holding `dir`. */
+  freeBytes?: (dir: string) => number
+  /** Test seam: runs after each step. */
+  afterStep?: (step: CompactStep) => void
+}
+
+function diskFree(dir: string): number {
+  const s = statfsSync(dir)
+  return s.bavail * s.bsize
+}
+
+/** Refuses with NotEnoughSpace when the disk holding `file` cannot take the copy. */
+export function checkCompactionSpace(file: string, freeBytes: (dir: string) => number = diskFree): void {
+  const need = compactionSpaceNeeded(sizeOf(file) + sizeOf(`${file}-wal`))
+  const free = freeBytes(dirname(file))
+  if (free < need) throw new NotEnoughSpace(need, free)
+}
+
+/**
+ * Rewrites the database as a fresh file without its free pages (GDPR-04): what VACUUM would do, which the module's
+ * authorizer refuses (it attaches). Every row is read through a held, exclusive connection and inserted, by literal
+ * statements, into a new file that DocStore's migrations gave the same schema, keyed with the same handle when
+ * encrypted, so the copy is ciphertext from its first page and opens with nothing but the original's key. No SQL
+ * attaches or exports anything, so the authorizer is not asked to allow more than it does. The copy is verified, then swapped
+ * in by one rename, after a second link to the old file is made so it can be zeroed once replaced. Nothing else may
+ * have the notes open (the caller closes the app's own connections). Returns the sizes before and after, in bytes.
+ */
+export function compactDatabase(opts: CompactOptions): { before: number; after: number } {
+  const { file, key } = opts
+  const { tmp, old } = compactNames(file)
+  const dir = dirname(file)
+  recoverCompaction(file)
+  checkCompactionSpace(file, opts.freeBytes)
+  const step = (name: CompactStep, run: () => void): void => {
+    run()
+    opts.afterStep?.(name)
+  }
+  let held: Database.Database | undefined
+  let copy: Database.Database | undefined
+  let before = 0
+  let copies: TableCopy[] = []
+  try {
+    step('hold', () => {
+      held = holdExclusive(file, key)
+      held.pragma('wal_checkpoint(TRUNCATE)')
+      before = sizeOf(file) + sizeOf(`${file}-wal`)
+      copies = copiesFor(held)
+    })
+    step('copy', () => {
+      copy = openDatabase(tmp, key, { wal: false })
+      // The same migrations the app runs build the schema and set user_version; no DDL text is copied.
+      new DocStore(copy, { compact: false })
+      if (copies.some((c) => c.table === 'blob_data')) copy.exec(BLOB_DATA_TABLE)
+      copyRows(held!, copy, copies)
+      copy.prepare(`INSERT INTO search (search) VALUES ('optimize')`).run()
+    })
+    step('verify', () => {
+      verifyCompacted(copy!, held!, copies)
+      copy!.close()
+      copy = undefined
+    })
+    step('detach', () => {
+      // Out of WAL while it is still held, so the old file leaves no -wal or -shm under the name the copy takes.
+      held!.pragma('journal_mode = DELETE')
+      for (const f of [`${file}-wal`, `${file}-shm`]) {
+        scrub(f)
+        rmSync(f, { force: true })
+      }
+    })
+    step('link', () => {
+      linkSync(file, old)
+      fsyncPath(dir)
+    })
+    step('swap', () => {
+      fsyncPath(tmp)
+      renameSync(tmp, file)
+      fsyncPath(dir)
+    })
+    step('scrub', () => {
+      held!.close()
+      held = undefined
+      dropOldCopy(file)
+    })
+    return { before, after: sizeOf(file) }
+  } catch (err) {
+    copy?.close()
+    held?.close()
+    recoverCompaction(file)
+    throw err
+  }
+}
+
 /** The note rows a copy must carry over (the snapshots and the updates of every doc). */
 function rowCounts(db: Database.Database): { updates: number; snapshots: number } {
   const updates = (db.prepare('SELECT count(*) AS n FROM updates').get() as { n: number }).n
@@ -354,6 +714,15 @@ export function removeStrayDatabases(dataDir: string, verifiedDb?: string): numb
   let failed = 0
   for (const f of files) {
     if (!/^slate-.*\.db/.test(f)) continue
+    if (f.endsWith('.compact.old')) {
+      // Possibly a second name for the live database itself (a compaction stopped before its swap): never zeroed then.
+      try {
+        dropOldCopy(join(dataDir, f).slice(0, -'.compact.old'.length))
+      } catch {
+        failed++
+      }
+      continue
+    }
     const temp = f.includes('.tmp')
     // Removing "strays" without knowing the live database could delete it.
     if (!temp && (keep === null || (keep && (f === keep || f.startsWith(`${keep}-`))))) continue

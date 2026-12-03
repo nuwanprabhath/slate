@@ -94,7 +94,7 @@ export interface PurgeReport {
   blobs: number
   /** Stray temporary folders (`slate-one2html-*`, `slate-theme-*`). */
   tempDirs: number
-  /** Bytes the database file shrank by in its VACUUM. */
+  /** Bytes the database file shrank by when it was rewritten as a fresh copy (compaction). */
   bytesFreed: number
   logsCleared: boolean
   auditCleared: boolean

@@ -1,5 +1,5 @@
 // GDPR review §3.4 (workstream D): retention by age, the AI-activity clear, forgetting one sync
-// connection's bookkeeping, VACUUM, and replacing a doc's history with a snapshot (GDPR-04, 06, 07, 15).
+// connection's bookkeeping, the WAL checkpoint, and replacing a doc's history with a snapshot (GDPR-04, 06, 07, 15).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -181,11 +181,11 @@ describe('forgetSync (GDPR-06; called by SyncService.forget)', () => {
   })
 })
 
-describe('vacuum (GDPR-04)', () => {
+describe('checkpoint (GDPR-04)', () => {
   it('refuses inside a transaction', () => {
     const db = openDatabase(tempDb(), null)
     const store = new DocStore(db, { compact: false })
-    expect(() => db.transaction(() => store.vacuum())()).toThrow(/transaction/)
+    expect(() => db.transaction(() => store.checkpoint())()).toThrow(/transaction/)
     store.close()
   })
 
@@ -198,7 +198,7 @@ describe('vacuum (GDPR-04)', () => {
     for (let i = 0; i < 200; i++) store.remove(`page:${i}`)
     store.removeSearchPage('page:0')
     store.optimizeSearch()
-    store.vacuum()
+    store.checkpoint()
     const scan = () => [file, `${file}-wal`].some((f) => existsSync(f) && readFileSync(f).includes(MARKER))
     expect(scan()).toBe(false)
     store.close()

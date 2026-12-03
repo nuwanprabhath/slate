@@ -226,6 +226,7 @@ const ONEDRIVE_METHODS: Record<string, Reach> = {
  */
 const NO_NETWORK: Record<string, string> = {
   hasSyncedBefore: 'reads the settings and a local cursor',
+  isPaused: 'reads an in-memory flag (compaction carries a pause over a reopen)',
   clearSuperseded: 'writes local sync bookkeeping',
   start: "only schedules now(), whose row covers what a run reaches",
   edited: "only schedules now(), whose row covers what a run reaches",

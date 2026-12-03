@@ -1,5 +1,5 @@
 import { LoroDoc } from 'loro-crdt'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, linkSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -43,6 +43,21 @@ describe('services (§6.2)', () => {
     expect(servicesOpen()).toBe(false)
     expect(() => services()).toThrow(Locked)
     expect(new DocStore(join(dir, 'slate.db')).load(PAGE)).toHaveLength(1)
+  })
+
+  it('clears what a compaction cut short left beside the database before opening it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slate-svc-'))
+    const file = join(dir, 'slate.db')
+    const seed = new DocStore(file)
+    seed.append(PAGE, update('plain'))
+    seed.close()
+    writeFileSync(`${file}.compact.tmp`, 'a half-written copy')
+    linkSync(file, `${file}.compact.old`)
+    const svc = openServices(null, file, context(dir))
+    expect(existsSync(`${file}.compact.tmp`)).toBe(false)
+    expect(existsSync(`${file}.compact.old`)).toBe(false)
+    expect(svc.store.load(PAGE)).toHaveLength(1)
+    closeServices()
   })
 
   it('opens an encrypted folder with the key ring: images go into the encrypted database', async () => {

@@ -79,6 +79,19 @@ test('UI: Privacy purge confirmation and an export result', async ({ app, page }
   } })
 })
 
+test('UI: Privacy purge result, the database rewritten and what it freed', async ({ app, page }) => {
+  test.setTimeout(300_000)
+  await expect(page.getByTestId('canvas')).toBeVisible()
+  await stubInvoke(app, 'privacy:purge', { scope: 'all', blobs: 12, tempDirs: 2, bytesFreed: 48_234_496, logsCleared: true, auditCleared: true, securityLogKept: 'A fips-140-3 vault keeps the security log (audit AU-2), so it was not cleared.' })
+  await reviewUi(app, page, 'privacy purge done', { scroll, close, open: async (p) => {
+    await openPrivacy(p)
+    await p.getByTestId('privacy-purge').click()
+    await p.getByTestId('privacy-purge-confirm-yes').click()
+    await expect(p.getByTestId('privacy-data-note')).toContainText('The database was rewritten and is 46.0 MB smaller.')
+    await expect(p.getByTestId('privacy-purge')).toBeEnabled()
+  } })
+})
+
 test('UI: Privacy erase edit history, offered for a page never synced, then done', async ({ app, page }) => {
   test.setTimeout(300_000)
   await expect(page.getByTestId('canvas')).toBeVisible()

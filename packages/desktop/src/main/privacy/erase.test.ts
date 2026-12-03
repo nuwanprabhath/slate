@@ -23,7 +23,7 @@ function fakeStore(rows: Uint8Array[], synced = false): HistoryStore & { rows: U
       rows.splice(0, rows.length, snapshot)
     },
     optimizeSearch: () => calls.push('optimize search'),
-    vacuum: () => calls.push('vacuum'),
+    checkpoint: () => calls.push('checkpoint'),
   }
 }
 
@@ -43,13 +43,13 @@ function typedThenDeleted(): Uint8Array[] {
 }
 
 describe('eraseDocHistory (GDPR-04)', () => {
-  it('replaces the rows with one shallow snapshot: the deleted marker is gone, the current text stays, then a search merge, VACUUM and a re-index', () => {
+  it('replaces the rows with one shallow snapshot: the deleted marker is gone, the current text stays, then a search merge, a checkpoint and a re-index', () => {
     const store = fakeStore(typedThenDeleted())
     expect(store.rows.some((r) => has(r, MARKER))).toBe(true)
     const changed = vi.fn()
     eraseDocHistory(store, 'page:x', false, changed, () => null)
     // The search index's deletes only mark entries until its segments merge: the deleted text's trigrams go too.
-    expect(store.calls).toEqual(['replace page:x', 'optimize search', 'vacuum'])
+    expect(store.calls).toEqual(['replace page:x', 'optimize search', 'checkpoint'])
     expect(changed).toHaveBeenCalledWith('page:x')
     expect(store.rows).toHaveLength(1)
     expect(has(store.rows[0]!, MARKER)).toBe(false)
@@ -87,7 +87,7 @@ describe('eraseDocHistory (GDPR-04)', () => {
     expect(historyEraseBlocker()).toBeNull()
     const store = fakeStore(typedThenDeleted())
     eraseDocHistory(store, 'page:x', false, () => {})
-    expect(store.calls).toEqual(['replace page:x', 'optimize search', 'vacuum'])
+    expect(store.calls).toEqual(['replace page:x', 'optimize search', 'checkpoint'])
   })
 
   it('is refused, touching nothing, for a document that was ever synced: another device holds it, and the two could not merge', () => {
@@ -134,6 +134,13 @@ describe('erasableNames', () => {
   it('names the temp copies a migration or rejoin left mid-way (the first is a plaintext copy of the notes), which no start removes once the vault files are gone', () => {
     const temps = ['slate-0a1b2c3d.db.tmp', 'slate-0a1b2c3d.db.tmp-journal', 'slate-0a1b2c3d.db.tmp-wal', 'slate-0a1b2c3d.db.tmp-shm', 'slate-0a1b2c3d.db.enc.tmp']
     expect(erasableNames([...temps, 'slate-0a1b2c3d.db.tmpx', 'slate-0a1b2c3d.db.bak'], 'standard').sort()).toEqual([...temps].sort())
+  })
+})
+
+describe('erasableNames: compaction', () => {
+  it('names what a compaction cut short left, a plaintext database\'s copy included, and nothing like them', () => {
+    const temps = ['slate.db.compact.tmp', 'slate.db.compact.tmp-journal', 'slate.db.compact.old', 'slate-0a1b2c3d.db.compact.tmp', 'slate-0a1b2c3d.db.compact.tmp-wal', 'slate-0a1b2c3d.db.compact.old']
+    expect(erasableNames([...temps, 'slate.db.compact', 'slate.db.compact.oldx', 'slate.db.compact.tmpx'], 'standard').sort()).toEqual([...temps].sort())
   })
 })
 

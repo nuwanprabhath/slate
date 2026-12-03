@@ -59,6 +59,29 @@ test('Export everything writes a new folder with the page as Markdown and a mani
   for (const f of ['settings.json', 'ai-audit.json']) expect(existsSync(join(parent, folder!, f))).toBe(true)
 })
 
+test('Purge caches and logs rewrites the database, and the notes keep working after it (GDPR-04)', async ({ page, userData }) => {
+  await expect(page.getByTestId('canvas')).toBeVisible()
+  await typeBox(page, 'before the purge')
+  await openPrivacy(page)
+  await page.getByTestId('privacy-purge').click()
+  await page.getByTestId('privacy-purge-confirm-yes').click()
+  await expect(page.getByTestId('privacy-data-note')).toContainText('The database was rewritten and is', { timeout: 30_000 })
+  await expect(page.getByTestId('privacy-purge')).toBeEnabled()
+  expect(readdirSync(userData).filter((n) => n.includes('.compact.'))).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('settings-dialog')).toBeHidden()
+  // The reopened notes take an edit and keep it across a reload: the page reads them from the rewritten file.
+  await expect(page.getByTestId('box-editor')).toHaveText('before the purge')
+  await createBoxAt(page, 120, 300)
+  await expect(page.locator('[data-testid="box-editor"]:focus')).toHaveText('')
+  await page.keyboard.type('after the purge')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(page.getByTestId('box-editor')).toHaveCount(2)
+  await expect(page.getByTestId('box-editor').filter({ hasText: 'before the purge' })).toHaveCount(1)
+  await expect(page.getByTestId('box-editor').filter({ hasText: 'after the purge' })).toHaveCount(1)
+})
+
 test('a grant is listed with its date, and Withdraw removes it in main', async ({ page }) => {
   await expect(page.getByTestId('canvas')).toBeVisible()
   await page.evaluate(() => window.slate.privacy.grant('updates'))

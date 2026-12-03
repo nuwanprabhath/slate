@@ -6,6 +6,20 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Settings → Privacy → "Purge caches and logs" now rewrites the notes database as a fresh copy: the file
+  shrinks to what your notes use, and text deleted before 0.8 (which could stay in the free space of a
+  database without a vault) is gone after a purge. The copy is made row by row through Slate's own
+  connections, encrypted under the same key when you have a vault, checked table by table, and swapped in
+  with one rename; a crash at any point leaves your notes as they were, and the next start clears the
+  half-made copy. Your notes close for a moment while it runs, and the result line says how much it freed.
+  It refuses while encryption is in progress, with too little free disk, or while another program (such as
+  an agent's `slate-mcp`) has the notes open. VACUUM stays refused by the native module, which allows no
+  attach from SQL.
+- Erase edit history checkpoints the database instead of asking for a VACUUM it could never run; the
+  erased rows were already zeroed.
+
 ### Fixed
 
 - Each sync left a copy of every note it pushed or pulled in memory until a garbage collection that rarely came,

@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import type { KeyHandle } from '@slate/native'
 import { CH } from '../shared/ipc'
 import { DbBlobStore, FileBlobStore, type BlobStore } from './blobs'
+import { recoverCompaction } from './db/migrateToEncrypted'
 import { openDatabase, type Database } from './db/openDatabase'
 import { assertNotesMayOpen } from './db/dbModule'
 import { createExternalWatch } from './externalWatch'
@@ -72,6 +73,8 @@ export function servicesOpen(): boolean {
 export function openServices(keyRing: KeyRing | null, dbFile: string, ctx: ServiceContext): Services {
   assertNotesMayOpen('openServices')
   if (current) throw new Error('Services are already open')
+  // A compaction a crash cut short leaves its copy and an old link beside the database, never a broken live file.
+  recoverCompaction(dbFile)
   let muted = false
   const emit = (channel: Channel, payload: unknown) => {
     if (!muted) ctx.emit(channel, payload)
