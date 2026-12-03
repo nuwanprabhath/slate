@@ -118,7 +118,7 @@
                 "uuid": "5a82ea5c-cd50-4348-ada4-6125b550debb",
                 "control-id": "sc-8.1",
                 "description": "Confidentiality and integrity of note content in transit are provided by the envelope inside the validated module, independent of the transport.",
-                "remarks": "Holds for note content only; credentials are not covered (POA&M POAM-11, POAM-17). Update signatures are hybrid ml-dsa-65+ed25519; ML-DSA verification runs outside the validated module (POA&M POAM-18)."
+                "remarks": "Holds for note content only; credentials are not covered (POA&M POAM-11, POAM-17). Update signatures are ml-dsa-87+slh-dsa-sha2-256s+ed25519, all three required (D-13); ML-DSA and SLH-DSA verification run outside the validated module (POA&M POAM-18)."
               }
             ]
           }

@@ -6,6 +6,19 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Updates are now signed three ways, and all three must verify: ML-DSA-87 (raised from ML-DSA-65), SLH-DSA-SHA2-256s,
+  a hash-based signature that rests on SHA-2 alone, and Ed25519 (`.pq3.sig`, decision D-13). Forging an update now
+  needs a break of lattices, hash functions and elliptic curves together. This follows the 30 November 2026 papers on
+  quantum attacks against structured lattices, which are not practical but lower long-term confidence in them.
+  Your notes are encrypted with AES-256 only and are not affected.
+- Earlier versions (0.4.0 and later) still update into this one: each release keeps their ML-DSA-65 + Ed25519
+  signature beside the new one. Once updated, Slate refuses any update without the new signature.
+- The self-test at start-up also checks the ML-DSA-87 and SLH-DSA verifiers. Settings → Security shows the update
+  signature as ML-DSA-87 + SLH-DSA + Ed25519, the cryptographic module row lists SLH-DSA, and the diagnostic log
+  records the update signature this build requires.
+
 ## [0.8.2] - 2026-11-28
 
 The quality skills over 0.8 (security review, blast radius, UI review, architecture drift, comments and tests) and what they found, and the gate that makes them run before each release.
