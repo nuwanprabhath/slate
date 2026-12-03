@@ -102,7 +102,9 @@ Add the table to the `CREATE TABLE IF NOT EXISTS` block in the `DocStore` constr
 (`src/main/store.ts`); add a column with the `PRAGMA table_info` check below it (copy `origin`).
 SQL text is a literal and values are `?` parameters (`slate/sql-text-is-literal`). An encrypted
 database is opened only by `openDatabase(file, key)` (`src/main/db/openDatabase.ts`); key pragmas live
-there and in `db/migrateToEncrypted.ts` (`slate/sql-key-pragma-in-db`).
+there and in `db/migrateToEncrypted.ts` (`slate/sql-key-pragma-in-db`). Give a new table, or a new column,
+its copy in `TABLES` (`db/migrateToEncrypted.ts`): Settings → Privacy's purge rewrites the database through it and
+refuses a table it does not list (`UnknownTable`, `compactDatabase.test.ts`).
 
 ## A test hook
 

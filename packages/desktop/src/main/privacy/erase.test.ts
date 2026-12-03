@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LoroDoc } from 'loro-crdt'
+import { LoroDoc, VersionVector } from 'loro-crdt'
 import { eraseDocHistory, eraseEverything, erasableNames, historyEraseBlocker, HistoryEraseUnavailable, HistoryWasSynced, loadersReadShallowHistory, SyncIsOn, type EraseAllSteps, type HistoryStore } from './erase'
 
 const dirs: string[] = []
@@ -81,6 +81,34 @@ describe('eraseDocHistory (GDPR-04)', () => {
   it('Slate’s loaders now reopen a shallow history with two commits before it (core importParts, Loro 1.17 importBatch)', () => {
     // Was false while every loader batched every part: an erased page then opened empty after its next edit.
     expect(loadersReadShallowHistory()).toBe(true)
+  })
+
+  it('frees every version vector Loro hands its probe, and every document it makes', () => {
+    // wasm-bindgen makes each object Loro returns in the class's `__wrap`: track those until they are freed.
+    const cls = VersionVector as unknown as { __wrap(ptr: number): object; prototype: { free(): void } }
+    const { __wrap: wrap } = cls
+    const { free } = cls.prototype
+    const live = new Set<object>()
+    cls.__wrap = (ptr) => {
+      const vv = wrap.call(cls, ptr)
+      live.add(vv)
+      return vv
+    }
+    cls.prototype.free = function (this: object) {
+      live.delete(this)
+      free.call(this)
+    }
+    const docFree = vi.spyOn(LoroDoc.prototype, 'free')
+    try {
+      expect(loadersReadShallowHistory()).toBe(true)
+      expect(live.size).toBe(0)
+      // The probe, and the page's and notebook's documents loaded from it.
+      expect(docFree.mock.calls.length).toBeGreaterThanOrEqual(3)
+    } finally {
+      cls.__wrap = wrap
+      cls.prototype.free = free
+      docFree.mockRestore()
+    }
   })
 
   it('is not blocked by the build: sync carries a page erased before it ever synced (packages/sync/test/erasedHistory.test.ts)', () => {
