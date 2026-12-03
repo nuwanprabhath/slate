@@ -250,6 +250,24 @@ describe('SearchIndex', () => {
     expect(rows()).toBe(PAGES)
   })
 
+  it('a build started just before the notes close (a purge, then a lock or quit) never touches the closed store', () => {
+    const file = tempDb()
+    const store = new DocStore(file)
+    const nb = NotebookDoc.create('Work')
+    const section = nb.addSection('One')
+    for (let i = 0; i < 24; i++) writePage(store, nb.addPage(section, `P${i}`).pageId, [{ lines: [`row ${i}`] }])
+    store.append('notebook:nb1', nb.doc.export({ mode: 'snapshot' }))
+    const queue: Array<() => void> = []
+    const index = new SearchIndex(store, { debounceMs: 10_000, sliceMs: 0, schedule: (run) => void queue.push(run) })
+    expect(index.ensureBuilt()).toBe(true)
+    // closeDatabases' order: the index, then the store.
+    index.close()
+    store.close()
+    expect(queue.length).toBeGreaterThan(0)
+    for (const slice of queue.splice(0)) expect(slice).not.toThrow()
+    expect(queue).toEqual([])
+  })
+
   it('carries an interrupted build on from where it stopped', () => {
     const file = tempDb()
     const store = new DocStore(file)
