@@ -10,7 +10,7 @@ import fc from 'fast-check'
 import * as loro from 'loro-crdt'
 import { LoroDoc } from 'loro-crdt'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { PageDoc } from '@slate/core'
+import { PageDoc, withHandles } from '@slate/core'
 import { SyncEngine, type RemoteDrive } from '@slate/sync'
 import { FAULT_KINDS, faultyDrive, noFaults, type DeltaFault, type FaultPlan } from '../../../../sync/test/faultyDrive'
 import { callFault, DEVICES, OPS, plan, syncWithFaults, totals, verify, type Dev, type Edited, type Op } from '../../../../sync/test/faultScenario'
@@ -107,8 +107,13 @@ function device(id: string, dir: string, shared: RemoteDrive, plan: FaultPlan, m
   const compact = (docId: string) => {
     const parts = store.load(docId)
     if (parts.length === 0) return
-    const pending = new LoroDoc().importBatch(parts).pending
-    if (pending !== null && pending.size > 0) counts.pendingAtCompaction++
+    const trial = new LoroDoc()
+    try {
+      const pending = trial.importBatch(parts).pending
+      if (pending !== null && pending.size > 0) counts.pendingAtCompaction++
+    } finally {
+      trial.free()
+    }
     store.compact(docId)
     counts.compactions++
   }
@@ -171,7 +176,7 @@ async function runOverStore(s: StoreScenario): Promise<void> {
     for (const [step, a] of s.actions.entries()) {
       const h = devices[a.dev]!
       const d = h.dev
-      const boxIds = () => new PageDoc(d.local.doc(PAGE)).listBoxes().map((b) => b.id)
+      const boxIds = () => withHandles((h) => new PageDoc(h.own(d.local.doc(PAGE))).listBoxes().map((b) => b.id))
       const some = () => boxIds()[a.pick % Math.max(1, boxIds().length)]
       switch (a.op) {
         case 'sync':

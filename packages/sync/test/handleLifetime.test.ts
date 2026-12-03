@@ -4,8 +4,12 @@ import * as loro from 'loro-crdt'
 import { LoroCounter, LoroDoc, LoroList, LoroMap, LoroMovableList, LoroText, LoroTree, LoroTreeNode } from 'loro-crdt'
 import { describe, expect, it, vi } from 'vitest'
 import { PageDoc, type PMJSON } from '@slate/core'
+import { Rng } from '../../desktop/test/fuzz'
+import { mutateBytes } from '../../desktop/test/fuzzBytes'
 import { boxesTouched, boxMarkdown } from '../src/conflicts'
 import { SyncEngine } from '../src/engine'
+import { chunkPath, snapshotPath } from '../src/paths'
+import type { RemoteDrive, RemoteItem } from '../src/types'
 import { memoryDrive } from './memoryDrive'
 import { addTextBox, appendText, editPage, memoryLocal } from './memoryLocal'
 
@@ -129,4 +133,59 @@ describe('sync reads Loro through a handle scope (FX-38)', () => {
     expect(liveClasses()).toEqual([])
     expect(b.local.conflicts[0]).toMatchObject({ boxId: x, mine: 'base beta', theirs: 'base alpha' })
   })
+})
+
+// The nightly soak of hostileRemote's shallow-snapshot property ran out of Loro's 4 GiB heap after ~36,000 runs: each
+// sync loaded a doc to push and another to pull into and freed neither, nor the version vectors it read, so their
+// memory waited for a garbage collection that a small JavaScript heap rarely asks for (64 kB a run, measured).
+describe('a sync gives back every document and version it loaded', () => {
+  const page = 'page:66666666-6666-4666-8666-666666666666'
+  const exported = (peer: bigint, texts: string[], mode: 'update' | 'shallow-snapshot'): Uint8Array => {
+    const doc = new PageDoc()
+    doc.doc.setPeerId(peer)
+    for (const text of texts) {
+      doc.addBox({ x: 0, y: 0, width: 300, content: [para(text)] })
+      doc.doc.commit()
+    }
+    const bytes = mode === 'update' ? doc.doc.export({ mode }) : doc.doc.export({ mode, frontiers: doc.doc.oplogFrontiers() })
+    doc.doc.free()
+    return bytes
+  }
+  const MINE = exported(1n, ['mine'], 'update')
+  const SHALLOW = exported(700n, ['erased', 'kept'], 'shallow-snapshot')
+  const UPDATE = exported(800n, ['theirs'], 'update')
+  const FILES: RemoteItem[] = [snapshotPath(page, 'd2', 1), snapshotPath(page, 'd3', 1), chunkPath(page, 'd4', 1)].map((path, i) => ({
+    id: `f${i}`,
+    path,
+    eTag: 'e',
+    deleted: false,
+    isFile: true,
+  }))
+
+  /** A device holding an edit of the page syncs twice against a remote serving its shallow snapshot, a damaged copy and an update. */
+  async function run(i: number): Promise<void> {
+    const local = memoryLocal()
+    local.appendLocal(page, MINE)
+    const serves = [SHALLOW.slice(), mutateBytes(new Rng(i), SHALLOW), UPDATE.slice()]
+    let calls = 0
+    const remote: RemoteDrive = {
+      async upload() {},
+      async remove() {},
+      async delta() {
+        return { items: FILES.map((f) => ({ ...f })), cursor: 'c' }
+      },
+      async download() {
+        return serves[calls++ % serves.length]!
+      },
+    }
+    const engine = new SyncEngine({ local, remote, deviceId: 'me', deviceName: 'me', compactAfter: 2 })
+    for (let n = 0; n < 2; n++) expect((await engine.syncOnce()).status).toBe('idle-synced')
+  }
+
+  it("leaves Loro's heap where it was, run after run", async () => {
+    for (let i = 0; i < SETTLE; i++) await run(i)
+    const settled = heapBytes()
+    for (let i = 0; i < MEASURED; i++) await run(SETTLE + i)
+    expect((heapBytes() - settled) / MEASURED, "bytes of Loro's heap a run kept").toBeLessThan(KEPT_BYTES)
+  }, 60_000)
 })

@@ -1,5 +1,5 @@
 import { LoroDoc, LoroList, LoroMap, LoroText, VersionVector } from 'loro-crdt'
-import { importParts, PageDoc, writeContent } from '@slate/core'
+import { importParts, PageDoc, withHandles, writeContent, type Handles } from '@slate/core'
 import type { ConflictRecord, LocalStore } from '../src/types'
 
 export type MemoryLocal = LocalStore & {
@@ -64,7 +64,7 @@ export function memoryLocal(opts: { canReplace?: boolean } = {}): MemoryLocal {
             const doc = new LoroDoc()
             try {
               importParts(doc, docs.get(docId) ?? [])
-              const cmp = doc.oplogVersion().compare(VersionVector.decode(covers))
+              const cmp = withHandles((h) => h.own(doc.oplogVersion()).compare(h.own(VersionVector.decode(covers))))
               if (cmp === undefined || cmp > 0) return false
             } finally {
               doc.free()
@@ -121,43 +121,52 @@ export function memoryLocal(opts: { canReplace?: boolean } = {}): MemoryLocal {
  */
 export function editPage<T>(local: MemoryLocal, docId: string, fn: (page: PageDoc) => T, peer?: bigint): T {
   const doc = local.doc(docId)
-  if (peer !== undefined) doc.setPeerId(peer)
-  const before = doc.oplogVersion()
-  const result = fn(new PageDoc(doc))
-  doc.commit()
-  const update = doc.export({ mode: 'update', from: before })
-  if (doc.oplogVersion().compare(before) !== 0) local.appendLocal(docId, update)
-  return result
+  try {
+    if (peer !== undefined) doc.setPeerId(peer)
+    return withHandles((h) => {
+      const before = h.own(doc.oplogVersion())
+      const result = fn(new PageDoc(doc))
+      doc.commit()
+      const update = doc.export({ mode: 'update', from: before })
+      if (h.own(doc.oplogVersion()).compare(before) !== 0) local.appendLocal(docId, update)
+      return result
+    })
+  } finally {
+    // A fuzz property edits a fresh device every run, and Loro's heap never gives back what waits for a collection.
+    doc.free()
+  }
 }
 
 export function addTextBox(page: PageDoc, text: string, at = { x: 0, y: 0 }): string {
   const id = page.addBox({ ...at, width: 200 })
-  writeContent(page.contentMap(id)!, [{ type: 'paragraph', content: [{ type: 'text', text }] }])
+  withHandles((h) => writeContent(h.own(page.contentMap(id))!, [{ type: 'paragraph', content: [{ type: 'text', text }] }]))
   page.doc.commit()
   return id
 }
 
-/** The first paragraph's text container of a box written by `addTextBox`. */
-function firstText(page: PageDoc, boxId: string): LoroText | undefined {
-  const children = page.contentMap(boxId)?.get('children')
-  const para = children instanceof LoroList ? children.get(0) : undefined
-  const inner = para instanceof LoroMap ? para.get('children') : undefined
-  const text = inner instanceof LoroList ? inner.get(0) : undefined
+/** The first paragraph's text container of a box written by `addTextBox`, owned by the caller's scope. */
+function firstText(h: Handles, page: PageDoc, boxId: string): LoroText | undefined {
+  const children = h.own(h.own(page.contentMap(boxId))?.get('children'))
+  const para = children instanceof LoroList ? h.own(children.get(0)) : undefined
+  const inner = para instanceof LoroMap ? h.own(para.get('children')) : undefined
+  const text = inner instanceof LoroList ? h.own(inner.get(0)) : undefined
   return text instanceof LoroText ? text : undefined
 }
 
 export function appendText(page: PageDoc, boxId: string, text: string): void {
-  const t = firstText(page, boxId)
-  if (!t) return
-  t.insert(t.length, text)
-  page.doc.commit()
+  withHandles((h) => {
+    const t = firstText(h, page, boxId)
+    if (!t) return
+    t.insert(t.length, text)
+    page.doc.commit()
+  })
 }
 
 export function boxText(page: PageDoc, boxId: string): string | undefined {
-  return firstText(page, boxId)?.toString()
+  return withHandles((h) => firstText(h, page, boxId)?.toString())
 }
 
 export function deleteText(page: PageDoc, boxId: string, at: number, length: number): void {
-  firstText(page, boxId)?.delete(at, length)
+  withHandles((h) => firstText(h, page, boxId)?.delete(at, length))
   page.doc.commit()
 }
