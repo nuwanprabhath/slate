@@ -6,6 +6,10 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-04
+
+Security updates to build and test tooling only; the app itself is unchanged from 0.9.0.
+
 ### Security
 
 - Build tooling only (nothing here ships in the app): the packaging toolchain's minimatch moves from 11.0.3 to
