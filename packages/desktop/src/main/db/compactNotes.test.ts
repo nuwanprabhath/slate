@@ -8,7 +8,7 @@ import type { KeyHandle } from '@slate/native'
 import { LoroDoc } from 'loro-crdt'
 import { DocStore } from '../store'
 import { VaultBusy } from '../vault/busy'
-import type { KeyRing } from '../vault/keyring'
+import { Locked, type KeyRing } from '../vault/keyring'
 import { compactNotes, CompactWhileMigrating, type CompactNotesDeps } from './compactNotes'
 import { NotEnoughSpace, OtherProgramHasNotesOpen } from './migrateToEncrypted'
 import { openDatabase } from './openDatabase'
@@ -65,6 +65,7 @@ function deps(over: Partial<CompactNotesDeps> & { keyRing?: KeyRing | null; key?
   return {
     busy: new VaultBusy(),
     migrating: () => false,
+    notesOpen: () => true,
     services: () => svc,
     dbFile: () => file,
     flush: async () => {
@@ -147,6 +148,14 @@ describe('compactNotes', () => {
     store?.close()
     await expect(compactNotes(deps({ migrating: () => true }))).rejects.toBeInstanceOf(CompactWhileMigrating)
     expect(calls).toEqual([])
+  })
+
+  it('refuses once a lock has begun, closing nothing: a lock already past its first step would never close the reopened notes', async () => {
+    seed(null)
+    // runLock sets `locking` before it awaits the windows' flush, and closes the services it read before that await.
+    await expect(compactNotes(deps({ notesOpen: () => false }))).rejects.toBeInstanceOf(Locked)
+    expect(calls).toEqual([])
+    expect(store!.load('page:kept')).toHaveLength(1)
   })
 
   it('refuses with too little free disk, closing nothing', async () => {
