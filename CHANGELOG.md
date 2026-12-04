@@ -6,6 +6,32 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-05
+
+Git over SSH stops settling on 256-bit elliptic curves alone, after NSA's 1 December advisory, and Dependabot's minor updates (Electron 45.5.0, loro-crdt 1.19.1).
+
+### Security
+
+- Git over SSH no longer falls back to X25519 or P-256 on their own (decision D-14). NSA's advisory of
+  1 December 2026 (PP-26-4956) flags every elliptic curve except P-384 and P-521; it names no attack, and your notes
+  were never exposed by it, since they leave this computer already encrypted with AES-256. What those curves guarded
+  was the connection around them: which files changed, and when.
+  - SSH offers the post-quantum hybrids first, then only P-384, P-521 and 4096- or 8192-bit Diffie-Hellman, as one
+    explicit list. Before, the hybrids were put ahead of ssh's own defaults, which still offered X25519 and P-256.
+  - HTTPS is unchanged: OneDrive's servers already settle on P-384, and GitHub's sign-in offers only X25519 and
+    P-256, so restricting the curves would only break it. Settings → Security → Post-quantum readiness shows what
+    each connection negotiated.
+- If you are still on a version older than 0.4.0, update now: those versions check updates with an Ed25519
+  signature alone, a scheme the same advisory flags. From 0.4.0 every update also needs a post-quantum signature,
+  and from 0.9.0 ML-DSA-87 and SLH-DSA as well.
+- The README suggests moving your git SSH key to the hybrid `ssh-mldsa44-ed25519` type once your OpenSSH (10.6 or
+  later) and your git host support it.
+
+### Changed
+
+- Dependabot's minor and patch updates: Electron 45.5.0, loro-crdt 1.19.1, Vite 8.4.0, Vitest 5.1.2,
+  typescript-eslint 8.74.0, and type packages.
+
 ## [0.9.1] - 2026-12-04
 
 Security updates to build and test tooling only; the app itself is unchanged from 0.9.0.

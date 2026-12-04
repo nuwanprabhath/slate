@@ -125,7 +125,7 @@ function fakeRunner(result: Partial<GitResult>) {
 describe('testConnection observes the key exchange (PQ-C2)', () => {
   it('reads the ssh kex from a -v run, on the sshCommand-built command, and names the host', async () => {
     const { run, calls } = fakeRunner({ stderr: fixture('openssh-10.3.txt'), stdout: new Uint8Array([1]) })
-    const cmd = 'ssh -o BatchMode=yes -o KexAlgorithms=^mlkem768x25519-sha256'
+    const cmd = 'ssh -o BatchMode=yes -o KexAlgorithms=mlkem768x25519-sha256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512'
     const r = await testConnection(run, 'git@github.com:o/r.git', {}, { sshCommand: cmd })
     expect(r).toMatchObject({ ok: true, message: 'Connected.', kex: 'mlkem768x25519-sha256', pq: 'hybrid', remote: 'git-ssh:github.com' })
     expect(calls).toHaveLength(1)

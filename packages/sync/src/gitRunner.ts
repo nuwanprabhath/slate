@@ -63,7 +63,7 @@ export function gitTimeout(kind: 'local' | 'network', files = 0): number {
 
 const BASE_SSH_COMMAND = 'ssh -o BatchMode=yes'
 /** Only what sshCommand builds (INV-PQ-6): git hands GIT_SSH_COMMAND to /bin/sh. */
-export const SAFE_SSH_COMMAND = /^ssh -o BatchMode=yes( -o KexAlgorithms=\^?[a-z0-9@.,-]+)?$/
+export const SAFE_SSH_COMMAND = /^ssh -o BatchMode=yes( -o KexAlgorithms=[a-z0-9@.,-]+)?$/
 
 /**
  * The protocols Slate's git may speak. `ext::` and the other helper transports run a program of the
@@ -210,8 +210,6 @@ export interface SshKexProbe {
   hybrid: readonly PqKex[]
   /** `OpenSSH_<version>` from `ssh -V`, for diagnostics only; null when ssh did not run. */
   ssh: string | null
-  /** Whether this ssh accepted `KexAlgorithms=^…`; false means the explicit list passed instead. */
-  prepend: boolean
 }
 
 /** Thrown when policy 'require' meets an ssh with no hybrid key exchange. */
@@ -222,8 +220,12 @@ export class PqTransportUnavailable extends Error {
   }
 }
 
-/** Classical exchanges after the hybrids when an older ssh refuses `^` (prepend to its defaults). */
-const CLASSICAL_FALLBACK = ['curve25519-sha256', 'ecdh-sha2-nistp256', 'ecdh-sha2-nistp384', 'diffie-hellman-group16-sha512'] as const
+/**
+ * The classical exchanges 'prefer' falls back to, after the hybrids: only those NSA's December 2026 advisory
+ * (PP-26-4956) leaves unflagged, P-384, P-521 and finite-field groups of 4096 and 8192 bits. Never X25519 or P-256
+ * on their own, which ssh's own default list would offer; inside a hybrid they sit beside ML-KEM or sntrup761.
+ */
+export const CLASSICAL_KEX = ['ecdh-sha2-nistp384', 'ecdh-sha2-nistp521', 'diffie-hellman-group16-sha512', 'diffie-hellman-group18-sha512'] as const
 /** `.invalid` never resolves, and `ssh -G` only prints the configuration it would use. */
 const PROBE_HOST = 'slate-probe.invalid'
 const PROBE_TIMEOUT_MS = 5_000
@@ -269,8 +271,9 @@ function pickHybrids(listed: readonly string[]): PqKex[] {
   return picked.includes('sntrup761x25519-sha512@openssh.com') ? picked.filter((name) => name !== 'sntrup761x25519-sha512') : picked
 }
 
-function kexValue(hybrid: readonly PqKex[], prepend: boolean): string {
-  return prepend ? `^${hybrid.join(',')}` : [...hybrid, ...CLASSICAL_FALLBACK].join(',')
+/** The hybrids, most preferred first, then the unflagged classical exchanges: an explicit list, never ssh's defaults. */
+function kexValue(hybrid: readonly PqKex[]): string {
+  return [...hybrid, ...CLASSICAL_KEX].join(',')
 }
 
 async function acceptsKex(spawnFn: typeof spawn, value: string): Promise<boolean> {
@@ -282,12 +285,11 @@ async function runProbe(spawnFn: typeof spawn): Promise<SshKexProbe> {
   const version = await runSsh(spawnFn, ['-V'])
   const ssh = /OpenSSH_[0-9A-Za-z.]{1,32}/.exec(version.stderr)?.[0] ?? null
   const listed = await runSsh(spawnFn, ['-Q', 'kex'])
-  if (listed.code !== 0) return { hybrid: [], ssh, prepend: false }
+  if (listed.code !== 0) return { hybrid: [], ssh }
   const hybrid = pickHybrids(listed.stdout.split('\n').map((line) => line.trim()))
-  if (hybrid.length === 0) return { hybrid, ssh, prepend: false }
-  if (await acceptsKex(spawnFn, kexValue(hybrid, true))) return { hybrid, ssh, prepend: true }
-  if (await acceptsKex(spawnFn, kexValue(hybrid, false))) return { hybrid, ssh, prepend: false }
-  return { hybrid: [], ssh, prepend: false }
+  if (hybrid.length === 0) return { hybrid, ssh }
+  if (await acceptsKex(spawnFn, kexValue(hybrid))) return { hybrid, ssh }
+  return { hybrid: [], ssh }
 }
 
 let processProbe: Promise<SshKexProbe> | undefined
@@ -303,15 +305,13 @@ export function probeSshKex(spawnFn?: typeof spawn): Promise<SshKexProbe> {
 }
 
 /**
- * GIT_SSH_COMMAND for a probe: 'prefer' puts the hybrids ahead of ssh's defaults, 'require' offers only
- * them. Built from PQ_KEX literals alone, whatever the probe object holds (INV-PQ-6).
+ * GIT_SSH_COMMAND for a probe: 'prefer' offers the hybrids, then CLASSICAL_KEX (CLASSICAL_KEX alone when this ssh
+ * has no hybrid); 'require' offers only the hybrids. Built from PQ_KEX and CLASSICAL_KEX literals alone, whatever
+ * the probe object holds (INV-PQ-6).
  */
 export function sshCommand(probe: SshKexProbe, policy: KexPolicy): string {
   const hybrid = pickHybrids(probe.hybrid)
-  if (hybrid.length === 0) {
-    if (policy === 'require') throw new PqTransportUnavailable()
-    return BASE_SSH_COMMAND
-  }
-  const value = policy === 'require' ? hybrid.join(',') : kexValue(hybrid, probe.prepend)
+  if (hybrid.length === 0 && policy === 'require') throw new PqTransportUnavailable()
+  const value = policy === 'require' ? hybrid.join(',') : kexValue(hybrid)
   return `${BASE_SSH_COMMAND} -o KexAlgorithms=${value}`
 }

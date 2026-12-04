@@ -502,8 +502,8 @@ describe('SyncService over git', { timeout: 60_000 }, () => {
 describe('SyncService post-quantum transport policy (PQ-C4)', { timeout: 30_000 }, () => {
   const SSH_URL = 'ssh://git@pq.invalid/notes.git'
   const HTTPS_URL = 'https://pq.invalid/notes.git'
-  const hybridSsh: SshKexProbe = { hybrid: ['mlkem768x25519-sha256'], ssh: 'OpenSSH_10.0', prepend: true }
-  const PREFER = 'ssh -o BatchMode=yes -o KexAlgorithms=^mlkem768x25519-sha256'
+  const hybridSsh: SshKexProbe = { hybrid: ['mlkem768x25519-sha256'], ssh: 'OpenSSH_10.0' }
+  const PREFER = 'ssh -o BatchMode=yes -o KexAlgorithms=mlkem768x25519-sha256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512'
   const REQUIRE = 'ssh -o BatchMode=yes -o KexAlgorithms=mlkem768x25519-sha256'
   const NETWORK = new Set(['fetch', 'push', 'ls-remote', 'clone', 'pull'])
   let bare: string
@@ -550,7 +550,7 @@ describe('SyncService post-quantum transport policy (PQ-C4)', { timeout: 30_000 
     }
   }
 
-  it('T-PQ-C4-01: prefer: every network git call of a sync over ssh carries the KexAlgorithms=^ command', async () => {
+  it('T-PQ-C4-01: prefer: every network git call of a sync over ssh carries the hybrid-first explicit command', async () => {
     const calls: Call[] = []
     const a = await device('A', { enabled: false, gitRunner: recordingRunner(calls), probeSsh: async () => hybridSsh })
     writePage(a.store, 'over ssh')
@@ -577,7 +577,7 @@ describe('SyncService post-quantum transport policy (PQ-C4)', { timeout: 30_000 
 
   it('T-PQ-C4-02: require: an ssh with no hybrid refuses before any git call', async () => {
     const calls: Call[] = []
-    const a = await device('A', { enabled: false, gitRunner: recordingRunner(calls), probeSsh: async () => ({ hybrid: [], ssh: 'OpenSSH_8.9', prepend: false }) })
+    const a = await device('A', { enabled: false, gitRunner: recordingRunner(calls), probeSsh: async () => ({ hybrid: [], ssh: 'OpenSSH_8.9' }) })
     writeSettings(a.store, { syncRequirePq: true })
     writePage(a.store, 'must not leave')
     await a.service.configure({ provider: 'git', git: { remoteUrl: SSH_URL, branch: 'main', auth: 'system' } })

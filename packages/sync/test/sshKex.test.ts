@@ -2,10 +2,14 @@ import type { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { nodeGitRunner, PqTransportUnavailable, probeSshKex, sshCommand, type SshKexProbe } from '../src/gitRunner'
+import { CLASSICAL_KEX, nodeGitRunner, PqTransportUnavailable, probeSshKex, sshCommand, type SshKexProbe } from '../src/gitRunner'
 
 /** What INV-PQ-6 allows into GIT_SSH_COMMAND, which git hands to /bin/sh. */
-const SAFE_COMMAND = /^ssh -o BatchMode=yes( -o KexAlgorithms=\^?[a-z0-9@.,-]+)?$/
+const SAFE_COMMAND = /^ssh -o BatchMode=yes( -o KexAlgorithms=[a-z0-9@.,-]+)?$/
+/** The classical tail 'prefer' always ends with: P-384, P-521 and 4096/8192-bit finite-field groups. */
+const CLASSICAL = 'ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512'
+/** What a 'prefer' command lists, in order. */
+const offered = (command: string): string[] => /KexAlgorithms=(\S+)/.exec(command)?.[1]?.split(',') ?? []
 
 const OPENSSH_10_3 = [
   'diffie-hellman-group1-sha1',
@@ -70,15 +74,15 @@ function openssh(kexList: string, opts: { rejectG?: (kex: string) => boolean; ve
 }
 
 describe('PQ-C1 hybrid SSH key exchange for git', () => {
-  it('T-PQ-C1-01: OpenSSH 10.3 prefers ML-KEM then sntrup (the @openssh.com alias only), prepended to the default list', async () => {
+  it('T-PQ-C1-01: OpenSSH 10.3 prefers ML-KEM then sntrup (the @openssh.com alias only), then only the unflagged classical exchanges', async () => {
     const { spawnFn, calls } = fakeSpawn(openssh(OPENSSH_10_3))
     const probe = await probeSshKex(spawnFn)
     expect(probe.hybrid).toEqual(['mlkem768x25519-sha256', 'sntrup761x25519-sha512@openssh.com'])
     expect(probe.ssh).toBe('OpenSSH_10.3p1')
     expect(sshCommand(probe, 'prefer')).toBe(
-      'ssh -o BatchMode=yes -o KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com'
+      `ssh -o BatchMode=yes -o KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,${CLASSICAL}`
     )
-    // The prepend form was validated offline, against a name that cannot resolve and with no config file read.
+    // The list was validated offline, against a name that cannot resolve and with no config file read.
     expect(calls).toContainEqual([
       '-F',
       'none',
@@ -86,29 +90,29 @@ describe('PQ-C1 hybrid SSH key exchange for git', () => {
       '-o',
       'BatchMode=yes',
       '-o',
-      'KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com',
+      `KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,${CLASSICAL}`,
       'slate-probe.invalid'
     ])
   })
 
-  it('T-PQ-C1-02: OpenSSH 8.9 gets sntrup only; OpenSSH 8.4 (no hybrid) keeps the command used today', async () => {
+  it('T-PQ-C1-02: OpenSSH 8.9 gets sntrup only; OpenSSH 8.4 (no hybrid) gets the unflagged classical exchanges alone', async () => {
     const old = await probeSshKex(fakeSpawn(openssh(OPENSSH_8_9, { version: 'OpenSSH_8.9p1 Ubuntu-3ubuntu0.10, OpenSSL 3.0.2 15 Mar 2022' })).spawnFn)
     expect(old.hybrid).toEqual(['sntrup761x25519-sha512@openssh.com'])
     expect(old.ssh).toBe('OpenSSH_8.9p1')
-    expect(sshCommand(old, 'prefer')).toBe('ssh -o BatchMode=yes -o KexAlgorithms=^sntrup761x25519-sha512@openssh.com')
+    expect(sshCommand(old, 'prefer')).toBe(`ssh -o BatchMode=yes -o KexAlgorithms=sntrup761x25519-sha512@openssh.com,${CLASSICAL}`)
 
     const older = await probeSshKex(fakeSpawn(openssh(OPENSSH_8_4, { version: 'OpenSSH_8.4p1 Debian-5+deb11u3, OpenSSL 1.1.1w' })).spawnFn)
     expect(older.hybrid).toEqual([])
-    expect(sshCommand(older, 'prefer')).toBe('ssh -o BatchMode=yes')
+    expect(sshCommand(older, 'prefer')).toBe(`ssh -o BatchMode=yes -o KexAlgorithms=${CLASSICAL}`)
 
     // A plain-named sntrup alone is kept: it is the only spelling that build knows.
     const plain = await probeSshKex(fakeSpawn(openssh('curve25519-sha256\nsntrup761x25519-sha512')).spawnFn)
     expect(plain.hybrid).toEqual(['sntrup761x25519-sha512'])
 
-    // No ssh at all: no hybrid, no version, today's command.
+    // No ssh at all: no hybrid, no version, the classical list (git then fails to run ssh, as before).
     const none = await probeSshKex(fakeSpawn(() => 'ENOENT').spawnFn)
-    expect(none).toMatchObject({ hybrid: [], ssh: null })
-    expect(sshCommand(none, 'prefer')).toBe('ssh -o BatchMode=yes')
+    expect(none).toEqual({ hybrid: [], ssh: null })
+    expect(sshCommand(none, 'prefer')).toBe(`ssh -o BatchMode=yes -o KexAlgorithms=${CLASSICAL}`)
   })
 
   it('T-PQ-C1-03: probe lines carrying shell syntax are ignored and never reach the command (INV-PQ-6)', async () => {
@@ -135,7 +139,7 @@ describe('PQ-C1 hybrid SSH key exchange for git', () => {
 
     // A probe object forged by a caller cannot smuggle text either.
     const forged = { ...mixed, hybrid: ['mlkem768x25519-sha256;touch /tmp/x'] } as unknown as SshKexProbe
-    expect(sshCommand(forged, 'prefer')).toBe('ssh -o BatchMode=yes')
+    expect(sshCommand(forged, 'prefer')).toBe(`ssh -o BatchMode=yes -o KexAlgorithms=${CLASSICAL}`)
     expect(() => sshCommand(forged, 'require')).toThrow(PqTransportUnavailable)
   })
 
@@ -155,25 +159,35 @@ describe('PQ-C1 hybrid SSH key exchange for git', () => {
     )
   })
 
-  it('T-PQ-C1-05: an ssh that rejects ^ gets the explicit list, which itself passed ssh -G', async () => {
-    const { spawnFn, calls } = fakeSpawn(openssh(OPENSSH_8_9, { rejectG: (kex) => kex.startsWith('KexAlgorithms=^') }))
+  it('T-PQ-C1-05: the one list prefer uses is the one that passed ssh -G; one ssh rejects, and the hybrids are not offered', async () => {
+    const { spawnFn, calls } = fakeSpawn(openssh(OPENSSH_8_9))
     const probe = await probeSshKex(spawnFn)
-    const explicit =
-      'sntrup761x25519-sha512@openssh.com,curve25519-sha256,ecdh-sha2-nistp256,ecdh-sha2-nistp384,diffie-hellman-group16-sha512'
+    const explicit = `sntrup761x25519-sha512@openssh.com,${CLASSICAL}`
     expect(probe.hybrid).toEqual(['sntrup761x25519-sha512@openssh.com'])
     expect(sshCommand(probe, 'prefer')).toBe(`ssh -o BatchMode=yes -o KexAlgorithms=${explicit}`)
     expect(sshCommand(probe, 'require')).toBe('ssh -o BatchMode=yes -o KexAlgorithms=sntrup761x25519-sha512@openssh.com')
     const validated = calls.filter((args) => args.includes('-G')).map((args) => args.find((a) => a.startsWith('KexAlgorithms=')))
-    expect(validated).toEqual(['KexAlgorithms=^sntrup761x25519-sha512@openssh.com', `KexAlgorithms=${explicit}`])
+    expect(validated).toEqual([`KexAlgorithms=${explicit}`])
 
-    // If ssh -G rejects both forms, the hybrids are not offered at all.
     const broken = await probeSshKex(fakeSpawn(openssh(OPENSSH_10_3, { rejectG: () => true })).spawnFn)
     expect(broken.hybrid).toEqual([])
-    expect(sshCommand(broken, 'prefer')).toBe('ssh -o BatchMode=yes')
+    expect(sshCommand(broken, 'prefer')).toBe(`ssh -o BatchMode=yes -o KexAlgorithms=${CLASSICAL}`)
+  })
+
+  it('T-PQ-C1-08: prefer never offers X25519 or P-256 on their own, nor ssh\'s defaults (NSA PP-26-4956)', async () => {
+    expect(CLASSICAL_KEX.join(',')).toBe(CLASSICAL)
+    for (const kexList of [OPENSSH_10_3, OPENSSH_8_9, OPENSSH_8_4]) {
+      const command = sshCommand(await probeSshKex(fakeSpawn(openssh(kexList)).spawnFn), 'prefer')
+      const names = offered(command)
+      expect(names.length).toBeGreaterThan(0)
+      for (const flagged of ['curve25519-sha256', 'curve25519-sha256@libssh.org', 'ecdh-sha2-nistp256']) expect(names).not.toContain(flagged)
+      expect(names.some((n) => n.startsWith('^') || n.startsWith('+') || n.startsWith('-'))).toBe(false)
+      expect(names.slice(-CLASSICAL_KEX.length)).toEqual([...CLASSICAL_KEX])
+    }
   })
 
   it('T-PQ-C1-07: nodeGitRunner hands git the given ssh command, and keeps today\'s command without one', async () => {
-    const command = 'ssh -o BatchMode=yes -o KexAlgorithms=^mlkem768x25519-sha256'
+    const command = 'ssh -o BatchMode=yes -o KexAlgorithms=mlkem768x25519-sha256'
     const withKex = await nodeGitRunner('printenv', { sshCommand: command })(['GIT_SSH_COMMAND'])
     expect(new TextDecoder().decode(withKex.stdout).trim()).toBe(command)
     const today = await nodeGitRunner('printenv')(['GIT_SSH_COMMAND'])

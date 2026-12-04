@@ -191,6 +191,13 @@ Encryption is off until you turn it on in Settings → Security → *Encrypt my 
   typed into while its window lives, and a new password while you set
   it (it is checked against the password rules as text). On macOS, stopping other programs from reading Slate's memory needs a
   signed build, which this version is not.
+- **Connections**: notes leave this computer already encrypted. Around them, git over SSH uses a
+  post-quantum key exchange (ML-KEM or sntrup761) where the server offers one, and otherwise only P-384,
+  P-521 or large Diffie-Hellman groups, never X25519 or P-256 alone (NSA's December 2026 advisory flags
+  those); a server that offers nothing else does not connect. HTTPS uses the post-quantum exchange where
+  the server offers it: OneDrive settles on P-384, while GitHub's sign-in still uses X25519, the only
+  choice GitHub offers. Settings → Security → Post-quantum readiness shows what each remote negotiated. Your own SSH key signs you in to the git host: once your OpenSSH (10.6 or later)
+  and the host support it, move it to the post-quantum hybrid key type `ssh-mldsa44-ed25519`.
 - **Not protected**: malware running in your account while Slate is unlocked, and what the sync
   folder reveals anyway: how many files there are, their sizes, and when they change.
 
