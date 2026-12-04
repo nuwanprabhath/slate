@@ -6,6 +6,11 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The README's advice on post-quantum SSH keys: the type is `ssh-mldsa44-ed25519@openssh.com` (`ssh-keygen -t
+  mldsa44-ed25519`), OpenSSH 10.5 already has it, and of the big git hosts only GitLab accepts it so far.
+
 ## [0.9.2] - 2026-12-05
 
 Git over SSH stops settling on 256-bit elliptic curves alone, after NSA's 1 December advisory, and Dependabot's minor updates (Electron 45.5.0, loro-crdt 1.19.1).
