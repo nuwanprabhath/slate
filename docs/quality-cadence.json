@@ -46,8 +46,8 @@
         "pathsFile": "tools/guards/security-paths.txt"
       },
       "last": {
-        "commit": "ae2232c6eccde1f2da34a851796e9ba69a6f31df",
-        "at": "2026-12-03T22:16:10.096Z"
+        "commit": "bf1024c4991c7f472a613585fe35d790d72beca5",
+        "at": "2026-12-04T11:08:58.084Z"
       }
     },
     "blast-radius": {
@@ -64,8 +64,8 @@
         ]
       },
       "last": {
-        "commit": "1219c9c5e0f3aa5e401541eb7bd10e91df95fb45",
-        "at": "2026-12-03T13:13:42.368Z"
+        "commit": "bf1024c4991c7f472a613585fe35d790d72beca5",
+        "at": "2026-12-04T11:08:57.996Z"
       }
     },
     "ui-review": {
