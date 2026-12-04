@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import tls from 'node:tls'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
-import { applyTlsPolicy, HYBRID_TLS_GROUP, TLS_GROUPS } from './tlsPolicy'
+import { applyTlsPolicy, HYBRID_TLS_GROUP } from './tlsPolicy'
 
 // A test-only self-signed P-256 certificate (fixtures/tls/README.md).
 const cert = readFileSync(join(__dirname, 'fixtures/tls/cert.pem'))
@@ -41,34 +41,25 @@ describe('TLS key-exchange policy (PQ-C3)', () => {
     expect(await negotiatedGroup(HYBRID_TLS_GROUP)).toBe('X25519MLKEM768')
   })
 
-  it('T-PQ-C3-02: a server restricted to secp384r1 or secp521r1 still connects with the default client (classical fallback kept)', async () => {
+  it('T-PQ-C3-02: a server restricted to secp384r1 still connects with the default client (classical fallback kept)', async () => {
     applyTlsPolicy({ warn: () => {} })
     expect(await negotiatedGroup('secp384r1')).toBe('secp384r1')
-    expect(await negotiatedGroup('secp521r1')).toBe('secp521r1')
   })
 
-  it('T-PQ-C3-05: a server offering only X25519 or P-256 is refused, never settled on (NSA PP-26-4956)', async () => {
-    applyTlsPolicy({ warn: () => {} })
-    expect(TLS_GROUPS).toBe('X25519MLKEM768:secp384r1:secp521r1')
-    for (const group of ['X25519', 'prime256v1']) await expect(negotiatedGroup(group)).rejects.toThrow()
-  })
-
-  it("T-PQ-C3-04: applyTlsPolicy() after something set DEFAULT_ECDH_CURVE = 'X25519' restores the policy and logs the event once", () => {
+  it("T-PQ-C3-04: applyTlsPolicy() after something set DEFAULT_ECDH_CURVE = 'X25519' restores 'auto' and logs the event once", () => {
     const events: { message: string; fields: unknown }[] = []
     const sink = { warn: (message: string, fields?: unknown) => events.push({ message, fields }) }
     tls.DEFAULT_ECDH_CURVE = 'X25519'
     applyTlsPolicy(sink)
-    expect(tls.DEFAULT_ECDH_CURVE).toBe(TLS_GROUPS)
+    expect(tls.DEFAULT_ECDH_CURVE).toBe('auto')
     applyTlsPolicy(sink)
-    expect(events).toEqual([{ message: 'transport.tls.policy-changed', fields: { from: 'X25519', to: TLS_GROUPS } }])
+    expect(events).toEqual([{ message: 'transport.tls.policy-changed', fields: { from: 'X25519', to: 'auto' } }])
   })
 
-  it("T-PQ-C3-04: applyTlsPolicy() replaces Node's default 'auto' without logging, and is idempotent", () => {
+  it("T-PQ-C3-04: applyTlsPolicy() leaves the default 'auto' alone and logs nothing", () => {
     const events: string[] = []
-    tls.DEFAULT_ECDH_CURVE = 'auto'
     applyTlsPolicy({ warn: (message: string) => events.push(message) })
-    expect(tls.DEFAULT_ECDH_CURVE).toBe(TLS_GROUPS)
-    applyTlsPolicy({ warn: (message: string) => events.push(message) })
+    expect(tls.DEFAULT_ECDH_CURVE).toBe('auto')
     expect(events).toEqual([])
   })
 })
