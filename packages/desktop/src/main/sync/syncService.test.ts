@@ -478,6 +478,30 @@ describe('SyncService over git', { timeout: 60_000 }, () => {
       expect(b.opened).toEqual([WORK])
     })
 
+    it('a window that missed the event (reloading when the first sync ended) is told when it reports its notebook, once', async () => {
+      await other()
+      const b = await device('B', { enabled: false })
+      writeNotebook(b.store, EMPTY)
+      expect(b.service.recordOpen(EMPTY)).toBeNull()
+      await b.service.setEnabled(true)
+      expect(b.opened).toEqual([WORK])
+      // The reloaded window opens what its local storage says, the empty default, and learns where to go instead.
+      expect(b.service.recordOpen(EMPTY)).toBe(WORK)
+      expect(b.service.recordOpen(WORK)).toBeNull()
+      // Told once: a later choice of the empty notebook is the person's own.
+      expect(b.service.recordOpen(EMPTY)).toBeNull()
+    })
+
+    it('a window that followed the event is not told again', async () => {
+      await other()
+      const b = await device('B', { enabled: false })
+      writeNotebook(b.store, EMPTY)
+      b.service.recordOpen(EMPTY)
+      await b.service.setEnabled(true)
+      expect(b.service.recordOpen(WORK)).toBeNull()
+      expect(b.service.recordOpen(EMPTY)).toBeNull()
+    })
+
     it('keeps a notebook that has content', async () => {
       await other()
       const b = await device('B', { enabled: false })

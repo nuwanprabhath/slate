@@ -239,6 +239,11 @@ export class SyncService {
   /** `whilePaused` calls in flight; they nest with each other and with `pause`. */
   private holds = 0
   private lastOpen: { id: string; at: number } | undefined
+  /**
+   * The notebook the first sync chose for the window, until a window opens it or is told of it. The event alone
+   * could be lost: a join reloads the window while that sync runs, and a page still loading has no listener yet.
+   */
+  private followPending: string | undefined
   private choseDuringSync = false
   private consentPaused = false
 
@@ -737,8 +742,19 @@ export class SyncService {
     return this.deviceWait ?? Promise.resolve({ ok: false, message: 'Sign-in has not started' })
   }
 
-  /** The window opened a notebook: recorded in the notebook doc so other devices can follow. */
-  recordOpen(notebookId: string): void {
+  /**
+   * The window opened a notebook: recorded in the notebook doc so other devices can follow. Returns the notebook
+   * the first sync chose instead when the window missed that event (it opened something else), once; else null.
+   */
+  recordOpen(notebookId: string): string | null {
+    const pending = this.followPending
+    this.followPending = undefined
+    const redirect = pending !== undefined && pending !== notebookId ? pending : null
+    this.markOpened(notebookId)
+    return redirect
+  }
+
+  private markOpened(notebookId: string): void {
     const now = Date.now()
     // The window's first open at start-up is not a choice; moving from it is.
     if (this.running && this.lastOpen && this.lastOpen.id !== notebookId) this.choseDuringSync = true
@@ -755,7 +771,9 @@ export class SyncService {
   private followOtherDevices(): void {
     const notebooks = notebookFacts(this.store)
     const pick = pickNotebook({ notebooks, deviceId: this.deviceId, current: ownCurrent(notebooks, this.deviceId), userChose: this.choseDuringSync })
-    if (pick) this.deps.emitOpenNotebook?.(pick)
+    if (!pick) return
+    this.followPending = pick
+    this.deps.emitOpenNotebook?.(pick)
   }
 
   /** One sync at a time; asking during a sync runs exactly one more after it. */

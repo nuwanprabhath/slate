@@ -8,6 +8,10 @@ All notable changes to Slate are recorded here. The format follows
 
 ### Fixed
 
+- A device joining encrypted notes could keep showing its own empty notebook instead of the one in use on your other
+  devices. The join reloads the window while the first sync runs; when that sync ended during the reload, the window
+  missed the message telling it which notebook to open. The window now asks when it opens a notebook, so the message
+  cannot be lost. Seen once in the release check of 0.9.2.
 - The README's advice on post-quantum SSH keys: the type is `ssh-mldsa44-ed25519@openssh.com` (`ssh-keygen -t
   mldsa44-ed25519`), OpenSSH 10.5 already has it, and of the big git hosts only GitLab accepts it so far.
 

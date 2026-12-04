@@ -170,4 +170,28 @@ test.describe.serial('git sync between two devices', () => {
     await c.getByTestId('sync-settings-save').click()
     await expect(c.getByTestId('canvas')).toContainText('hello over git', { timeout: 30_000 })
   })
+
+  test('a window that missed the open-notebook event, reloading as a join does, still opens the notebook in use elsewhere', async () => {
+    test.setTimeout(60_000)
+    const launched = await launch(join(root, 'd'))
+    const d = launched.page
+    await expect(d.getByTestId('canvas')).not.toContainText('hello over git')
+    // What a window that is reloading misses: main's event goes nowhere.
+    await launched.app.evaluate(({ BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        const send = w.webContents.send.bind(w.webContents)
+        w.webContents.send = (channel: string, ...args: unknown[]) => (channel === 'sync:open-notebook' ? undefined : send(channel, ...args))
+      }
+    })
+    await d.evaluate(() => Promise.all([window.slate.privacy.grant('gitSync'), window.slate.privacy.grant('plaintextSync')]))
+    await openSettings(d)
+    await d.getByTestId('sync-provider-git').check()
+    await d.getByTestId('git-remote-url').fill(remoteUrl)
+    await d.getByTestId('sync-settings-save').click()
+    await expect.poll(() => d.evaluate(async () => (await window.slate.sync.status()).lastSyncedAt !== undefined), { timeout: 30_000 }).toBe(true)
+    await expect(d.getByTestId('canvas')).not.toContainText('hello over git')
+    // The reloaded window opens its own empty notebook from local storage and is sent on to the one in use.
+    await d.reload()
+    await expect(d.getByTestId('canvas')).toContainText('hello over git', { timeout: 15_000 })
+  })
 })
