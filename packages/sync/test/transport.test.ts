@@ -54,7 +54,7 @@ describe('PQ-C2 observing the negotiated key exchange', () => {
   })
 
   it('-v is appended only to a command sshCommand builds', () => {
-    const built = sshCommand({ hybrid: ['mlkem768x25519-sha256'], ssh: null, prepend: true }, 'prefer')
+    const built = sshCommand({ hybrid: ['mlkem768x25519-sha256'], ssh: null }, 'prefer')
     expect(verboseSshCommand(built)).toBe(`${built} -v`)
     expect(verboseSshCommand('ssh -o BatchMode=yes')).toBe('ssh -o BatchMode=yes -v')
     expect(() => verboseSshCommand('ssh -o BatchMode=yes; touch /tmp/x')).toThrow(/refused/)

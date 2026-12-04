@@ -90,9 +90,9 @@ Hybrid key id: first 16 hex digits of SHA-256(Ed25519 SPKI DER ‖ ML-DSA SPKI D
 
 | WP | Built | Key files | Tests |
 | --- | --- | --- | --- |
-| C1 | Probe `ssh -Q kex`, then `GIT_SSH_COMMAND = ssh -o BatchMode=yes -o KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`, built only from literal names; `PqTransportUnavailable` in require mode | `packages/sync/src/gitRunner.ts` | `sshKex.test.ts`, `sshKex.integration.test.ts`: T-PQ-C1-01…07 |
+| C1 | Probe `ssh -Q kex`, then `GIT_SSH_COMMAND = ssh -o BatchMode=yes -o KexAlgorithms=^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`, built only from literal names; `PqTransportUnavailable` in require mode | `packages/sync/src/gitRunner.ts` | `sshKex.test.ts`, `sshKex.integration.test.ts`: T-PQ-C1-01…07 Amended by D-14 (2026-12-04): 'prefer' passes the hybrids then P-384, P-521 and 4096/8192-bit DH explicitly, never ssh's defaults. |
 | C2 | Parse the negotiated key exchange from ssh and TLS; Test connection returns `kex`, `pq` and the remote host | `packages/sync/src/transport.ts`, `main/sync/git/auth.ts` | `transport.test.ts`, `auth.test.ts`: T-PQ-C2-01…04 |
-| C3 | One place sets TLS groups; keeps `DEFAULT_ECDH_CURVE = 'auto'` (offers `X25519MLKEM768` first); a static check forbids setting groups elsewhere | `main/tlsPolicy.ts` | `tlsPolicy.test.ts`, `static.test.ts`: T-PQ-C3-01…04 |
+| C3 | One place sets TLS groups; keeps `DEFAULT_ECDH_CURVE = 'auto'` (offers `X25519MLKEM768` first); a static check forbids setting groups elsewhere | `main/tlsPolicy.ts` | `tlsPolicy.test.ts`, `static.test.ts`: T-PQ-C3-01…04 Amended by D-14 (2026-12-04): the groups are `X25519MLKEM768:secp384r1:secp521r1`, not `'auto'`. |
 | C4 | **Check now** probe (main process only, unlocked only, no application bytes sent); prefer/require policy in sync | `main/sync/transportProbe.ts`, `sync/syncService.ts` | `transportProbe.test.ts`, `syncService.test.ts`, `pqIpc.test.ts`: T-PQ-C4-01…05 |
 
 ### Track D: UI, diagnostics and documents

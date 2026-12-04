@@ -12,7 +12,7 @@ function probe(settings: ProbeInput['settings']) {
     settings,
     graphUrl: 'https://graph.microsoft.com/v1.0',
     git: async (url) => (contacted.push(url), { ok: true, message: 'Connected.', remote: 'git-https:github.com', kex: 'X25519MLKEM768' }),
-    ssh: async () => ({ hybrid: [], ssh: null, prepend: false }),
+    ssh: async () => ({ hybrid: [], ssh: null }),
     tls: async (host) => (contacted.push(host), 'X25519MLKEM768'),
     record: () => {},
     now: () => 1,

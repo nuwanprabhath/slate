@@ -39,7 +39,7 @@ afterEach(async () => {
 })
 
 // These cases cover the probe itself; its consent gate is transportProbePrivacy.test.ts's.
-const noHybridSsh: SshKexProbe = { hybrid: [], ssh: null, prepend: false }
+const noHybridSsh: SshKexProbe = { hybrid: [], ssh: null }
 
 function input(overrides: Partial<ProbeInput>): ProbeInput & { recorded: TransportObservation[] } {
   const recorded: TransportObservation[] = []
@@ -83,14 +83,14 @@ describe('transport probe (PQ-C4)', () => {
     const commands: Array<string | undefined> = []
     const probe = input({
       settings: { syncProvider: 'git', git: { remoteUrl: 'git@github.com:me/notes.git', branch: 'main', auth: 'system' }, syncRequirePq: false, gdprStrictMode: false, consents: {} },
-      ssh: async () => ({ hybrid: ['mlkem768x25519-sha256'], ssh: 'OpenSSH_10.0', prepend: true }),
+      ssh: async () => ({ hybrid: ['mlkem768x25519-sha256'], ssh: 'OpenSSH_10.0' }),
       git: async (_url, sshCommand) => {
         commands.push(sshCommand)
         return { ok: true, message: 'Connected.', kex: 'mlkem768x25519-sha256', pq: 'hybrid', remote: 'git-ssh:github.com' }
       },
     })
     expect(await probeTransports(probe)).toEqual([{ remote: 'git-ssh:github.com', transport: 'ssh', kex: 'mlkem768x25519-sha256', pq: 'hybrid', source: 'probe', at: 1_000 }])
-    expect(commands).toEqual(['ssh -o BatchMode=yes -o KexAlgorithms=^mlkem768x25519-sha256'])
+    expect(commands).toEqual(['ssh -o BatchMode=yes -o KexAlgorithms=mlkem768x25519-sha256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512'])
   })
 
   it('T-PQ-C4-04: OneDrive against a test drive (not https) and a local git remote probe nothing', async () => {
