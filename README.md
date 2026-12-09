@@ -196,8 +196,10 @@ Encryption is off until you turn it on in Settings → Security → *Encrypt my 
   P-521 or large Diffie-Hellman groups, never X25519 or P-256 alone (NSA's December 2026 advisory flags
   those); a server that offers nothing else does not connect. HTTPS uses the post-quantum exchange where
   the server offers it: OneDrive settles on P-384, while GitHub's sign-in still uses X25519, the only
-  choice GitHub offers. Settings → Security → Post-quantum readiness shows what each remote negotiated. Your own SSH key signs you in to the git host: once your OpenSSH (10.6 or later)
-  and the host support it, move it to the post-quantum hybrid key type `ssh-mldsa44-ed25519`.
+  choice GitHub offers. Settings → Security → Post-quantum readiness shows what each remote negotiated.
+  Your own SSH key signs you in to the git host: once the host accepts it, move it to the post-quantum
+  hybrid type (`ssh-keygen -t mldsa44-ed25519`, OpenSSH 10.5 or later; macOS's own has it). In December
+  2026 GitLab accepts these keys; GitHub, Bitbucket and Codeberg do not yet.
 - **Not protected**: malware running in your account while Slate is unlocked, and what the sync
   folder reveals anyway: how many files there are, their sizes, and when they change.
 

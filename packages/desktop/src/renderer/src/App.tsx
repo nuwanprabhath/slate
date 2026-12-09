@@ -257,7 +257,11 @@ function Workspace({ library, onShowImport, banners }: { library: Library; onSho
     saveSelection({ notebookId: entry.id, sectionId: section?.id ?? null, pageId: page?.id ?? null })
   }, [entry.id, section?.id, page?.id])
 
-  useEffect(() => void window.slate.sync.opened(entry.id), [entry.id])
+  useEffect(() => {
+    void window.slate.sync.opened(entry.id).then((id) => {
+      if (id) setSelection({ notebookId: id, sectionId: null, pageId: null })
+    })
+  }, [entry.id])
   useEffect(() => window.slate.sync.onOpenNotebook((id) => setSelection({ notebookId: id, sectionId: null, pageId: null })), [])
 
   useEffect(

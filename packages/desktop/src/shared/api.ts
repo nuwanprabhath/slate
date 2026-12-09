@@ -614,8 +614,11 @@ export interface SlateApi {
     resolve(id: string, choice: 'merged' | 'mine' | 'theirs'): Promise<void>
     onStatus(handler: (state: SyncState) => void): () => void
     onNotice(handler: (message: string) => void): () => void
-    /** The window shows this notebook; synced so other devices can open it after their first sync. */
-    opened(notebookId: string): Promise<void>
+    /**
+     * The window shows this notebook; synced so other devices can open it after their first sync. Resolves to the
+     * notebook this device's first sync chose instead when the window missed `onOpenNotebook` (it was reloading), else null.
+     */
+    opened(notebookId: string): Promise<string | null>
     /** After this device's first sync: the notebook to show instead of an empty default. */
     onOpenNotebook(handler: (notebookId: string) => void): () => void
   }

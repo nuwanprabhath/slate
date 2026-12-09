@@ -6,6 +6,31 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-09
+
+A fix for a device that could miss which notebook to open while joining encrypted notes, a correction to the README's SSH key advice, and Dependabot's updates (#25, #26).
+
+### Security
+
+- cross-spawn 7.1.2 (Dependabot #25). It fixes three command-injection advisories (GHSA-ghv9-86vm-4v8m,
+  GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) that affect Windows only. Slate carries cross-spawn inside the MCP SDK
+  and its build tools, but ships for macOS and Linux only, so no release was exposed.
+
+### Changed
+
+- Dependencies, each at least a week old: Tiptap 3.35.1, ESLint 10.16.0 (Dependabot #26), and globals 17.15.0,
+  Playwright 1.65.2, MSAL Node 7.2.4 and the Vite React plugin 6.3.1. Newer releases of Electron, loro-crdt, Vite and
+  Tiptap are not a week old yet and wait for the next release.
+
+### Fixed
+
+- A device joining encrypted notes could keep showing its own empty notebook instead of the one in use on your other
+  devices. The join reloads the window while the first sync runs; when that sync ended during the reload, the window
+  missed the message telling it which notebook to open. The window now asks when it opens a notebook, so the message
+  cannot be lost. Seen once in the release check of 0.9.2.
+- The README's advice on post-quantum SSH keys: the type is `ssh-mldsa44-ed25519@openssh.com` (`ssh-keygen -t
+  mldsa44-ed25519`), OpenSSH 10.5 already has it, and of the big git hosts only GitLab accepts it so far.
+
 ## [0.9.2] - 2026-12-05
 
 Git over SSH stops settling on 256-bit elliptic curves alone, after NSA's 1 December advisory, and Dependabot's minor updates (Electron 45.5.0, loro-crdt 1.19.1).

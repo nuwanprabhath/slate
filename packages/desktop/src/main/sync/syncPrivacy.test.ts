@@ -144,7 +144,7 @@ const NO_NETWORK: Record<string, string> = {
   plaintextSync: 'reads a setting',
   gitAuthInfo: 'reads which tokens are stored locally',
   deviceSignInWait: "awaits the flow deviceSignIn() started (that row refuses it); starts nothing itself",
-  recordOpen: 'writes the open notebook into a local doc',
+  recordOpen: 'writes the open notebook into a local doc and returns a notebook id held in memory',
   pause: 'waits for the run in flight; starts none',
   resume: 'clears a flag',
   whilePaused: 'pauses around a caller-supplied function; reaches nothing itself',
@@ -155,7 +155,7 @@ const NO_NETWORK: Record<string, string> = {
 }
 
 /** Private helpers: reached only through the public methods above, which the tables call. */
-const PRIVATE = ['log', 'settings', 'refused', 'runner', 'policyRunner', 'remoteGit', 'connection', 'noticeUnrelated', 'token', 'gitAuthEnv', 'schedule', 'missingConsent', 'vaultState', 'probeIfDue', 'noticePq', 'followOtherDevices', 'idle', 'run', 'setReport']
+const PRIVATE = ['log', 'settings', 'refused', 'runner', 'policyRunner', 'remoteGit', 'connection', 'noticeUnrelated', 'token', 'gitAuthEnv', 'schedule', 'missingConsent', 'vaultState', 'probeIfDue', 'noticePq', 'followOtherDevices', 'markOpened', 'idle', 'run', 'setReport']
 
 /** Network methods OneDrive has no row for, and why. */
 const GIT_ONLY: Record<string, string> = {
