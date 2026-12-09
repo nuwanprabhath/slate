@@ -59,10 +59,15 @@ jobs:
       # 200k runs per property take minutes, not vitest's default 5 s per test. A synchronous fc.assert
       # blocks its worker, so this timeout is only recorded after the property returns: it bounds nothing
       # while a run is in flight, which is why the job's own cap matters.
+      # Both halves run under memory-capped.sh: a soak that outgrew the runner's memory used to take the runner
+      # down with no log (nightly #52, #70, #77, #78). MALLOC_ARENA_MAX=2 keeps glibc from holding freed
+      # memory in one arena per thread, which is how Node's resident size grows on Linux under the soak's
+      # multi-megabyte buffers and SQLCipher's allocations.
       - name: Fuzz soak (core, editor, sync, importer, mcp, desktop unit)
         if: matrix.half == 'unit'
-        run: npx vitest run --testTimeout=1800000 --maxWorkers=2 Fuzz.test Model.test privateCanary simulationFaults fuzzKit hostileRemote simulationReplay
+        run: scripts/ci/memory-capped.sh npx vitest run --testTimeout=1800000 --maxWorkers=2 Fuzz.test Model.test privateCanary simulationFaults fuzzKit hostileRemote simulationReplay
         env:
+          MALLOC_ARENA_MAX: 2
           SLATE_FUZZ_RUNS: 200000
           SLATE_SIM_RUNS: 20000
           SLATE_FUZZ_SEED: ${{ github.run_number }}
@@ -71,8 +76,9 @@ jobs:
         # Two `--`, not one: `test:main` is `npm run test -w @slate/desktop`, so npm eats an appended
         # *flag* and only positional filters reach vitest. With one `--` the timeout and worker count
         # below are silently dropped and every property runs under the config's 15 s default.
-        run: npm run test:main -- -- --testTimeout=1800000 --maxWorkers=2 Fuzz.test Model.test privateCanaryStateful src/main/vault/fuzz.test.ts src/main/vault/envelope2.test.ts src/main/vault/localJsonCaps.test.ts
+        run: scripts/ci/memory-capped.sh npm run test:main -- -- --testTimeout=1800000 --maxWorkers=2 Fuzz.test Model.test privateCanaryStateful src/main/vault/fuzz.test.ts src/main/vault/envelope2.test.ts src/main/vault/localJsonCaps.test.ts
         env:
+          MALLOC_ARENA_MAX: 2
           SLATE_FUZZ_RUNS: 200000
           SLATE_SIM_RUNS: 20000
           SLATE_FUZZ_SEED: ${{ github.run_number }}
