@@ -1,6 +1,6 @@
 import { PassThrough, Writable } from 'node:stream'
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import { fcParams, fcRuns, fuzzTimeout } from '../../../test/fuzz'
 import { chunkings } from '../../../test/fuzzBytes'
@@ -51,6 +51,7 @@ async function open() {
   const input = new PassThrough()
   const { output, lines } = sink()
   const t = new LineTransport(input, output)
+  live.push(t)
   const messages: JSONRPCMessage[] = []
   const errors: Error[] = []
   let closed = false
@@ -75,7 +76,22 @@ function cutAt(bytes: Uint8Array, at: number[]): Uint8Array[] {
 }
 const asLines = (ms: JSONRPCMessage[]) => Buffer.from(encode(ms.map((m): Line => ({ kind: 'message', message: m }))))
 
+// The long runs are views of one buffer rather than a fresh 8 MiB each: V8 lets that garbage pile up to gigabytes
+// before it collects.
+const FILL = Buffer.alloc(MAX_LINE_BYTES + 64 * 1024, 0x78)
+
 const flush = () => new Promise<void>((r) => setImmediate(r))
+
+// After each run (each property's afterEach): close what the run opened and let the event loop turn. A run that
+// awaits only settled promises never does, so every stream's pending process.nextTick, and through it the
+// transport and its up-to-8 MiB buffer, stayed alive until the whole property ended; on the 200,000-run soak
+// that took the Linux worker past its memory cap.
+const live: LineTransport[] = []
+const settle = async () => {
+  for (const t of live.splice(0)) await t.close()
+  await flush()
+}
+afterEach(settle)
 
 describe('T-F4C: LineTransport under fuzzed byte streams', () => {
   it(
@@ -97,7 +113,7 @@ describe('T-F4C: LineTransport under fuzzed byte streams', () => {
           const sent = lines.flatMap((l) => (l.kind === 'message' ? [l.message] : []))
           expect(split.messages.map((m) => JSON.stringify(m))).toEqual(sent.map((m) => JSON.stringify(m)))
           expect(split.isClosed()).toBe(false)
-        }),
+        }).afterEach(settle),
         fcParams,
       )
     },
@@ -114,20 +130,20 @@ describe('T-F4C: LineTransport under fuzzed byte streams', () => {
       await fc.assert(
         fc.asyncProperty(fc.array(segment, { minLength: 1, maxLength: 3 }), fc.array(message, { maxLength: 3 }), cuts, async (segments, after, at) => {
           const count = segments.reduce((n, [ms]) => n + ms.length, 0) + after.length
-          const bytes = Buffer.concat([...segments.flatMap(([ms, len]) => [asLines(ms), Buffer.alloc(len, 0x78), Buffer.from('\n')]), asLines(after)])
+          const bytes = Buffer.concat([...segments.flatMap(([ms, len]) => [asLines(ms), FILL.subarray(0, len), Buffer.from('\n')]), asLines(after)])
           const s = await open()
           for (const c of cutAt(bytes, at)) s.feed(c)
           expect(s.isClosed()).toBe(false)
           expect(s.messages.length).toBe(count)
           expect(s.errors.length).toBe(segments.length)
-        }),
+        }).afterEach(settle),
         fcRuns(200, 10),
       )
 
       await fc.assert(
         fc.asyncProperty(fc.array(message, { maxLength: 3 }), fc.integer({ min: 1, max: 64 * 1024 }), fc.array(message, { minLength: 1, maxLength: 3 }), cuts, async (before, extra, after, at) => {
           const count = before.length
-          const head = Buffer.concat([asLines(before), Buffer.alloc(MAX_LINE_BYTES + extra, 0x78)])
+          const head = Buffer.concat([asLines(before), FILL.subarray(0, MAX_LINE_BYTES + extra)])
           const tail = Buffer.concat([Buffer.from('\n'), asLines(after)])
           const s = await open()
           for (const c of cutAt(head, at)) s.feed(c)
@@ -139,7 +155,7 @@ describe('T-F4C: LineTransport under fuzzed byte streams', () => {
           expect(s.messages.length).toBe(count)
           expect(s.messages.map((m) => JSON.stringify(m))).toEqual(before.map((m) => JSON.stringify(m)))
           expect(s.afterClose()).toBe(0)
-        }),
+        }).afterEach(settle),
         fcRuns(200, 10),
       )
     },
@@ -181,7 +197,7 @@ describe('T-F4C: LineTransport under fuzzed byte streams', () => {
           expect(s.errors.length).toBe(lines.filter((l) => l.kind === 'garbage').length)
           expect(s.messages.length).toBe(lines.filter((l) => l.kind === 'message').length)
           expect(s.isClosed()).toBe(false)
-        }),
+        }).afterEach(settle),
         fcParams,
       )
     },
@@ -232,7 +248,7 @@ describe('T-F4C: LineTransport under fuzzed byte streams', () => {
           void s.t.drained().then(() => (last = true))
           await flush()
           expect(last).toBe(true)
-        }),
+        }).afterEach(settle),
         fcRuns(4, 100),
       )
     },
@@ -259,7 +275,7 @@ describe('T-F4C: LineTransport under fuzzed byte streams', () => {
           void s.t.drained().then(() => (drained = true))
           await flush()
           expect(drained).toBe(true)
-        }),
+        }).afterEach(settle),
         fcParams,
       )
     },

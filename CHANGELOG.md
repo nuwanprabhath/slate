@@ -31,6 +31,11 @@ A fix for a device that could miss which notebook to open while joining encrypte
   cannot be lost. Seen once in the release check of 0.9.2.
 - The README's advice on post-quantum SSH keys: the type is `ssh-mldsa44-ed25519@openssh.com` (`ssh-keygen -t
   mldsa44-ed25519`), OpenSSH 10.5 already has it, and of the big git hosts only GitLab accepts it so far.
+- The nightly fuzz soak's main half kept losing its Linux runner (nightlies 52, 70, 77, 78, 80, 81). The cause was
+  a test, not the app: the MCP line-transport fuzz test never let the event loop turn between runs, so every stream
+  it opened stayed queued in `process.nextTick`, holding its transport and up to 8 MiB of buffer. Over 200,000 runs
+  one worker grew past 12 GB. Each run now closes what it opened and yields, and the long lines share one buffer:
+  under Linux Electron the file peaks at 3.2 GB and finishes in 28 s, where before it passed 5.5 GB within 11 s.
 
 ## [0.9.2] - 2026-12-05
 
