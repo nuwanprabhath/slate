@@ -25,6 +25,8 @@ trap 'kill "$sampler" 2>/dev/null' EXIT
 
 # systemd-run needs root to create the scope; the command itself runs as the runner user again. `sudo -E`
 # keeps the job's environment (SLATE_FUZZ_*, MALLOC_ARENA_MAX), but sudo's secure_path replaces PATH, which
-# would lose setup-node's node and npm, so PATH is passed explicitly.
-sudo -E systemd-run --scope --quiet -p MemoryMax="$cap" -p MemorySwapMax=0 -- \
+# would lose setup-node's node and npm, so PATH is passed explicitly. OOMPolicy=continue: systemd's default
+# for a scope stops the whole unit when the kernel kills one process in it, so vitest never got to report
+# which file's worker was killed (nightly run 48288002125, seed 80).
+sudo -E systemd-run --scope --quiet -p MemoryMax="$cap" -p MemorySwapMax=0 -p OOMPolicy=continue -- \
   sudo -E -u "$(id -un)" env "PATH=$PATH" "$@"
