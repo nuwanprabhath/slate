@@ -257,7 +257,6 @@ function Workspace({ library, onShowImport, banners }: { library: Library; onSho
     saveSelection({ notebookId: entry.id, sectionId: section?.id ?? null, pageId: page?.id ?? null })
   }, [entry.id, section?.id, page?.id])
 
-  // A window reloaded while the first sync ran (a join) misses its open-notebook event: main answers with it here.
   useEffect(() => {
     void window.slate.sync.opened(entry.id).then((id) => {
       if (id) setSelection({ notebookId: id, sectionId: null, pageId: null })
