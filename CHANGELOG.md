@@ -15,6 +15,7 @@ A fix for a device that could miss which notebook to open while joining encrypte
 - cross-spawn 7.1.2 (Dependabot #25). It fixes three command-injection advisories (GHSA-ghv9-86vm-4v8m,
   GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) that affect Windows only. Slate carries cross-spawn inside the MCP SDK
   and its build tools, but ships for macOS and Linux only, so no release was exposed.
+- minimatch 11.0.10 in the packaging and lint tools (GHSA-3924-r96c-gp9w, low). It is not in the app.
 
 ### Changed
 
