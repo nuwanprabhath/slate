@@ -47,6 +47,6 @@ things. One line each. Do not make the change.
 
 ## Report
 
-Write it last, at most 40 lines: files touched; comment lines removed (`git diff --numstat`); the
+Write it last, short enough for the lead to scan in one pass: files touched; comment lines removed (`git diff --numstat`); the
 `RESHAPE` flags; the `UNSURE` list; any comment you rewrote rather than deleted, with the reason.
 Commit your edits as one or more `refactor(comments): …` commits on your branch.
