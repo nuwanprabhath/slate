@@ -14,7 +14,10 @@ one per phase: `docs/superpowers/plans/`.
   `src/preload` exposes `window.slate` (`src/shared/api.ts`); `src/renderer` is the app UI.
 - `packages/sync`, `packages/importer`, `packages/mcp` — sync, OneNote import and the MCP server
   (`bin/slate-mcp`); main loads them, so the main-process rules apply.
-- `packages/native` — the crypto module (OpenSSL, FIPS provider, SQLCipher); all crypto runs here.
+- `packages/native` — the crypto module (OpenSSL, FIPS provider, SQLCipher): keys, the vault, the
+  database and sync encrypt here. The few `node:crypto` uses elsewhere (update signatures, content
+  hashes, ids) are listed in `allowlists/crypto-imports.json`, and Web Crypto only in
+  `core/src/ids.ts` (Guardrails, "Crypto runs in `@slate/native`").
 - `tools/` — the guard layer: `eslint-rules/` (the `slate/*` lint rules), `guards/` (guard tests,
   reasoned allowlists, security paths), `lint/` (the lint toolchain's own install).
 
