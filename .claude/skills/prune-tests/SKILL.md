@@ -199,8 +199,8 @@ node .claude/skills/prune-tests/overlap.mjs lost
   - for each deletion, its proof.
 - Commit one kind of change per commit. Test-only commits carry `No-Red-Test-Reason:`, and commits
   that remove cases carry `Removed-Tests-Reason:`.
-- Follow the version and changelog rule for every change. Work on a branch and merge with merge-wp,
-  as for any work package.
+- Follow the version and changelog rule for every change. Work on a branch and report it; the
+  maintainer merges it with merge-wp, as for any work package.
 
 ## Record the run
 

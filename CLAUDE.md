@@ -1,8 +1,8 @@
 # Working on Slate
 
 Slate is a fast, developer-friendly free-form notes app (Electron + React + strict TypeScript) for
-people leaving OneNote. Design: `docs/superpowers/specs/2026-10-21-slate-design.md`. Current
-build plan: `docs/superpowers/plans/2026-10-21-phase-1-local-editor.md`.
+people leaving OneNote. Design: `docs/superpowers/specs/2026-10-21-slate-design.md`. Build plans,
+one per phase: `docs/superpowers/plans/`.
 
 ## Map
 
@@ -12,6 +12,12 @@ build plan: `docs/superpowers/plans/2026-10-21-phase-1-local-editor.md`.
   `PageSession` (one open page: persistence, undo, auto-push).
 - `packages/desktop` — Electron. `src/main` owns SQLite (`DocStore`) and image files (`BlobStore`);
   `src/preload` exposes `window.slate` (`src/shared/api.ts`); `src/renderer` is the app UI.
+- `packages/sync`, `packages/importer`, `packages/mcp` — sync, OneNote import and the MCP server
+  (`bin/slate-mcp`); main loads them, so the main-process rules apply.
+- `packages/native` — the crypto module (OpenSSL, FIPS provider, SQLCipher): keys, the vault, the
+  database and sync encrypt here. The few `node:crypto` uses elsewhere (update signatures, content
+  hashes, ids) are listed in `allowlists/crypto-imports.json`, and Web Crypto only in
+  `core/src/ids.ts` (Guardrails, "Crypto runs in `@slate/native`").
 - `tools/` — the guard layer: `eslint-rules/` (the `slate/*` lint rules), `guards/` (guard tests,
   reasoned allowlists, security paths), `lint/` (the lint toolchain's own install).
 
@@ -22,7 +28,7 @@ build plan: `docs/superpowers/plans/2026-10-21-phase-1-local-editor.md`.
 | Install, then build the native module (OpenSSL, FIPS provider, SQLCipher; notes need it). Install also sets up the lint toolchain in tools/lint | `npm install && npm run -w @slate/native build` |
 | Run with hot reload | `npm run dev` |
 | Typecheck everything | `npm run typecheck` |
-| Unit tests (core + editor) | `npm test` (one file: `npx vitest run packages/core/test/x.test.ts`) |
+| Unit tests (every `packages/*/vitest.config.ts` project) | `npm test` (one file: `npx vitest run packages/core/test/x.test.ts`) |
 | Main-process tests (Electron's Node ABI) | `npm run test:main` |
 | E2E (builds first; window stays hidden) | `npm run e2e` (one spec: `npm run e2e -- canvas.spec.ts`) |
 | MCP server for agents | `bin/slate-mcp` (build first); register with `claude mcp add slate -- $PWD/bin/slate-mcp` |
@@ -150,8 +156,6 @@ same way for that one branch's guard changes.
 - CI's `Guardrail-Change:` check proves only that the trailer is there, not who wrote it. The signed
   unlock and the confirmation before push are the real gate. `git push --no-verify` skips the
   pre-push check; agents are refused it and never push.
-- Vault code still unwraps `KeyBytes` with `vaultKeyBuffer` (`vault/migration.ts`,
-  `vault/vaultCheck.ts`). C4 moves those keys behind native handles and removes it.
 - Aliasing beyond one step (`const M = Math; M.random()`, `const BW = BrowserWindow; new BW()`,
   `Reflect.construct`) passes lint; the review gate puts main-process code in front of a reviewer.
 - A secret pasted into source as a literal, or a vendored library under `src/`: review.

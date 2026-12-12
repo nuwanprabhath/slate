@@ -105,10 +105,9 @@ Write each finding as the state, the screenshot, what is wrong and what it shoul
 findings back to the agent; on the second failed round, fix it yourself or narrow the brief.
 
 **Check that new files are tracked.** Before calling a branch done, the agent runs
-`git status --ignored` and the lead checks that every new file is in the diff. This skill was once
-lost: a `.gitignore` line meant for the screenshot folder (`ui-review/`) also matched
-`.claude/skills/ui-review/`, so the file existed only on one disk while CLAUDE.md and the Stop hook
-pointed at it. `tools/guards/uiReview.test.ts` now fails if a skill CLAUDE.md names is not tracked.
+`git status --ignored` and the lead checks that every new file is in the diff: a broad `.gitignore`
+line can silently leave a new file out (`tools/guards/uiReview.test.ts` checks this for the skills
+CLAUDE.md names).
 
 ## Designing before delegating
 
