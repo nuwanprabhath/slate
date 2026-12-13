@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
           # merge-base needs main's history, which a tag checkout does not bring on its own.
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Tagged commit is an ancestor of origin/main
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -171,7 +171,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       # FPT_LIB_EXT.1 / SR-4(4): every npm package with its version and SHA-512 from package-lock.json;
@@ -202,7 +202,7 @@ jobs:
           persist-credentials: false
       # Node 24 (OpenSSL 3.5) here only: the signer makes ML-DSA-65, ML-DSA-87 and SLH-DSA-SHA2-256s signatures,
       # which Node 22 cannot (SLH-DSA in node:crypto since Node 24.8).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       # Only the build jobs' artefacts go where the signer signs; the SBOM job ran third-party code,
@@ -255,7 +255,7 @@ jobs:
             [ -f "$f" ] || continue
             if ! { test -f "$f.sig" && test -f "$f.pq.sig" && test -f "$f.pq3.sig"; }; then echo "::error::$f lacks one of .sig, .pq.sig, .pq3.sig"; exit 1; fi
           done
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           name: Slate ${{ github.ref_name }}
           generate_release_notes: true
