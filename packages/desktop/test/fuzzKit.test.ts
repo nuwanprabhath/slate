@@ -42,8 +42,9 @@ describe('T-F5A-01: seeds and run counts', () => {
   it('relativeCost passes a call as cheap as the benign one', () => {
     const work = () => {
       let s = 0
-      // Heavy enough (tens of microseconds) that timer resolution and one preemption cannot dominate the p99.
-      for (let i = 0; i < 20_000; i++) s += Math.sqrt(i)
+      // Heavy enough (about half a millisecond) that being preempted for some 10 ms, which on a busy machine happens
+      // to more than one call in a hundred, stays far under the p99 bound.
+      for (let i = 0; i < 400_000; i++) s += Math.sqrt(i)
       return s
     }
     const cost = relativeCost(() => void work(), { calibrationRuns: 500 })
