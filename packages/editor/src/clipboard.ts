@@ -1,5 +1,5 @@
 import { DOMSerializer, type Fragment, type Schema, type Slice } from '@tiptap/pm/model'
-import { toPlainText, type PMJSON } from '@slate/core'
+import { linkFieldCodesInDom, toPlainText, type PMJSON } from '@slate/core'
 import { urlScheme } from './links'
 
 /**
@@ -151,6 +151,8 @@ function cleanOnce(html: string): string {
   const dropped: Node[] = []
   while (comments.nextNode()) dropped.push(comments.currentNode)
   dropped.forEach((c) => c.parentNode?.removeChild(c))
+  // While OneNote's spans still mark where each run of a link's field code ends.
+  linkFieldCodesInDom(doc.body, doc)
   for (const el of Array.from(doc.body.querySelectorAll<HTMLElement>('*'))) {
     const weight = el.style.fontWeight
     if ((el.tagName === 'B' || el.tagName === 'STRONG') && /^(normal|[1-4]00)$/.test(weight)) {

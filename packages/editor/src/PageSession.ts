@@ -1,5 +1,5 @@
 import { UndoManager, type LoroDoc } from 'loro-crdt'
-import { PageDoc, arrangeBoxes, importParts, computePush, contentToJSON, settleOverlaps, type BoxCopy, type BoxPatch, type BoxRect, type BoxState, type PMJSON } from '@slate/core'
+import { PageDoc, arrangeBoxes, importParts, computePush, contentToJSON, repairFieldLinks, settleOverlaps, type BoxCopy, type BoxPatch, type BoxRect, type BoxState, type PMJSON } from '@slate/core'
 import { isEmptyContent } from './emptyBox'
 import { schema } from './extensions'
 import { findInPage, replaceInPageDoc, type FindMatch, type FindOptions, type ReplaceChoice } from './find'
@@ -79,7 +79,11 @@ export class PageSession {
   }
 
   static async open(pageId: string, persistence: DocPersistence): Promise<PageSession> {
-    return new PageSession(pageId, PageDoc.fromUpdates(await persistence.load(pageDocId(pageId))), persistence)
+    const session = new PageSession(pageId, PageDoc.fromUpdates(await persistence.load(pageDocId(pageId))), persistence)
+    // Pages imported before field codes were converted still hold them as text. After the
+    // constructor, so the repair is saved; sys:*, so undo does not bring the codes back.
+    repairFieldLinks(session.page, 'sys:field-links')
+    return session
   }
 
   get doc(): LoroDoc {
