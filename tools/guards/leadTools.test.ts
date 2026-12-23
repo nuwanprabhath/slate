@@ -7,7 +7,7 @@ import { agentRefusal, confirmGuardChanges, parseRange } from '../../scripts/age
 // @ts-expect-error -- plain JavaScript with no declaration file
 import { initKey, keychainAddCommand, loadSigningKey } from '../../scripts/agents/unlock.mjs'
 // @ts-expect-error -- plain JavaScript with no declaration file
-import { mainPushes } from '../../scripts/agents/check-push.mjs'
+import { firstParentCommits, mainPushes } from '../../scripts/agents/check-push.mjs'
 import { read } from './repo'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
@@ -83,6 +83,19 @@ describe('pre-push: main leaves the machine only with its guard-file changes con
     expect(check(line.replace(/\S+$/, Buffer.alloc(64, 1).toString('base64')))).toBe(false)
     expect(pushConfirmed({ guardDiff, confirmations: line, publicKey: null, remote: 'R', local: 'L' })).toBe(false)
   })
+  it('asks git about no older confirmation once the newest one covers the push', async () => {
+    const older = await Promise.all(Array.from({ length: 50 }, (_, i) => confirm(`A${String(i)}`, `B${String(i)}`)))
+    const text = [...older, await confirm('R', 'L')].join('\n')
+    const asked: string[] = []
+    const counted = (from: string, to: string) => {
+      asked.push(`${from}..${to}`)
+      return guardDiff(from, to)
+    }
+    expect(pushConfirmed({ guardDiff: counted, confirmations: text, publicKey: PUB, remote: 'R', local: 'L' })).toBe(true)
+    expect(asked.filter((a) => /[AB]\d/.test(a))).toEqual([])
+    // The order decides only the cost: an older confirmation still counts.
+    expect(check([await confirm('R', 'L'), ...older].join('\n'))).toBe(true)
+  })
   it('needs nothing when no guard file changed', () => {
     expect(check('', 'R', 'X')).toBe(true)
   })
@@ -126,6 +139,24 @@ describe('pre-push: every commit new on main is a signed merge-wp merge, or cove
     const commits = [await merge(), plain, direct]
     expect(unacceptedCommits({ commits, covered: () => false, publicKey: PUB }).map((c: { sha: string }) => c.sha)).toEqual([plain.sha, direct.sha])
     expect(unacceptedCommits({ commits, covered: (sha: string) => sha === plain.sha || sha === direct.sha, publicKey: PUB })).toEqual([])
+  })
+})
+
+describe('pre-push: the list of new commits', () => {
+  it('reads each commit whole, whatever its message holds', () => {
+    const entry = (sha: string, parents: string, body: string) => `${sha}\n${parents}\nT\n${body}\0`
+    const commits = firstParentCommits(entry('S1', 'P1 P2', 'Merge x\n\nS9\nP9\nT9\n') + entry('S2', '', ''))
+    expect(commits).toEqual([
+      { sha: 'S1', parents: ['P1', 'P2'], tree: 'T', body: 'Merge x\n\nS9\nP9\nT9\n' },
+      { sha: 'S2', parents: [], tree: 'T', body: '' },
+    ])
+    expect(firstParentCommits('')).toEqual([])
+  })
+
+  it('refuses the push when git cannot give the whole list', () => {
+    const src = read('scripts/agents/check-push.mjs')
+    expect(src).toMatch(/if \(log\.status !== 0\) fail\(/)
+    expect(src.indexOf('log.status !== 0')).toBeLessThan(src.indexOf('firstParentCommits(log.stdout)'))
   })
 })
 
