@@ -1,5 +1,5 @@
 import { parseHTML } from 'linkedom'
-import type { PMJSON } from '@slate/core'
+import { linkFieldCodesInDom, type PMJSON } from '@slate/core'
 import { ImportPageError } from './graph'
 import type { MappedBox, MappedPage } from './types'
 
@@ -334,6 +334,8 @@ export function mapOneNotePage(html: string, options: { page?: string } = {}): M
   if (document.documentElement === null) throw new ImportPageError(options.page)
   const title = (document.querySelector('title')?.textContent ?? '').trim()
   const body = document.body ?? document.documentElement
+  // Graph's pages have had no one2html pass to do this.
+  linkFieldCodesInDom(body, document)
   const bodyStyle = parseStyle(body.getAttribute('style') ?? '')
   const st: State = {
     lossy: [],

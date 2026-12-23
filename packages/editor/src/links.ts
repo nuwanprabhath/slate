@@ -2,46 +2,16 @@ import { Extension, type Editor } from '@tiptap/core'
 import { Fragment, Slice, type Node as PMNode, type Schema } from '@tiptap/pm/model'
 import { Plugin } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import type { PMJSON } from '@slate/core'
+import { isLinkHref, LINK_SCHEMES, linkFieldRuns, urlScheme, type PMJSON } from '@slate/core'
+
+export { isLinkHref, LINK_SCHEMES, urlScheme }
 
 export type LinkInput = { href: string } | { error: string }
 
-/**
- * The only schemes a link may carry, anywhere: what the user types, what a paste keeps, and what the
- * static renderer draws from a content map. A picture's schemes are a different list (IMAGE_SCHEMES in
- * clipboard.ts); neither restates the other.
- */
-export const LINK_SCHEMES: ReadonlySet<string> = new Set(['http', 'https', 'mailto'])
 // Typed "example.com:8080/x" means a host and port. Stored, a URL parser reads the same text as the scheme
 // "example.com:", so only normalizeLinkInput, which makes it https:// first, may read it this way (FX-54).
 const HOST_PORT = /^[^/?#:]+:\d+(?:[/?#]|$)/
 const DOMAIN_OR_PATH = /^(?:localhost|[\w-]+(?:\.[\w-]+)+)(?::\d+)?(?:[/?#]\S*)?$/i
-
-/**
- * The scheme a URL parser reads, lower-cased, or null for none. Browsers ignore tabs and newlines
- * inside a scheme, so `java\tscript:` is `javascript`, and `pr:9` is the scheme `pr`. Every check of an
- * address that is already stored (links, image sources) uses this one.
- */
-export function urlScheme(raw: string): string | null {
-  // eslint-disable-next-line no-control-regex -- control characters are what the pattern strips before the scheme check
-  const squashed = raw.trim().replace(/[\s\u0000-\u001f]/g, '')
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(squashed)
-  return scheme ? scheme[1]!.toLowerCase() : null
-}
-
-/**
- * Whether a link mark may carry `href`. The Link extension's own check is a heuristic -- it reads
- * "letters then a non-letter" as a relative path, so any scheme holding a digit (`web3:`, `h323:`,
- * `l1ra:`) passed it, and the static renderer drew them (FX-50). This asks the product's own question
- * instead, through the one scheme reader, which also sees through `java\tscript:`.
- *
- * An address with no scheme is kept: nothing Slate writes is relative, but a pasted page's `/a` or `#x`
- * cannot name a program, and hardening refuses navigation off `app://slate/`.
- */
-export function isLinkHref(href: string): boolean {
-  const scheme = urlScheme(href)
-  return scheme === null || LINK_SCHEMES.has(scheme)
-}
 
 /** Turns what the user typed into a link target. */
 export function normalizeLinkInput(raw: string): LinkInput {
@@ -173,7 +143,11 @@ export function linkedTextBlocks(text: string, link: boolean): PMJSON[] {
   return text
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((line) => {
+    .map((raw) => {
+      // A OneNote field code is a link already, whatever the address-linking setting.
+      const pieces = linkFieldRuns([{ text: raw, linked: false }])[0]
+      if (pieces) return { type: 'paragraph', content: pieces.map((p) => ({ type: 'text', text: p.text, ...(p.href ? { marks: [{ type: 'link', attrs: { href: p.href } }] } : {}) })) }
+      const line = raw
       const content: PMJSON[] = []
       let at = 0
       for (const u of link ? findUrls(line) : []) {
@@ -184,6 +158,14 @@ export function linkedTextBlocks(text: string, link: boolean): PMJSON[] {
       if (at < line.length) content.push({ type: 'text', text: line.slice(at) })
       return { type: 'paragraph', content }
     })
+}
+
+/** A OneNote field code in pasted text becomes its link; null when there is none. */
+function fieldText(node: PMNode, schema: Schema): PMNode[] | null {
+  if (node.marks.some((m) => m.type.spec.code)) return null
+  const link = schema.marks.link!
+  const pieces = linkFieldRuns([{ text: node.text ?? '', linked: node.marks.some((m) => m.type === link) }])[0]
+  return pieces?.map((p) => schema.text(p.text, p.href ? link.create({ href: p.href }).addToSet(node.marks) : node.marks)) ?? null
 }
 
 function linkText(node: PMNode, schema: Schema): PMNode[] | null {
@@ -203,12 +185,13 @@ function linkText(node: PMNode, schema: Schema): PMNode[] | null {
   return out
 }
 
-function linkFragment(fragment: Fragment, schema: Schema): Fragment | null {
+/** `fragment` with `rewrite` applied to every text node outside code; null when it changed nothing. */
+function linkFragment(fragment: Fragment, schema: Schema, rewrite: (node: PMNode, schema: Schema) => PMNode[] | null): Fragment | null {
   let changed = false
   const out: PMNode[] = []
   fragment.forEach((node) => {
-    const linked = node.isText ? linkText(node, schema) : null
-    const inner = !node.isText && !node.isLeaf && !node.type.spec.code ? linkFragment(node.content, schema) : null
+    const linked = node.isText ? rewrite(node, schema) : null
+    const inner = !node.isText && !node.isLeaf && !node.type.spec.code ? linkFragment(node.content, schema, rewrite) : null
     if (linked) out.push(...linked)
     else if (inner) out.push(node.copy(inner))
     else out.push(node)
@@ -245,8 +228,9 @@ export const PastedLinks = Extension.create<{ enabled: boolean }>({
       new Plugin({
         props: {
           transformPasted: (slice, view) => {
-            if (!enabled || plainPastes > 0) return slice
-            const content = linkFragment(slice.content, view.state.schema)
+            if (plainPastes > 0) return slice
+            const fields = linkFragment(slice.content, view.state.schema, fieldText)
+            const content = (enabled ? linkFragment(fields ?? slice.content, view.state.schema, linkText) : null) ?? fields
             return content ? new Slice(content, slice.openStart, slice.openEnd) : slice
           },
         },

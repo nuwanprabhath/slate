@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,10 +64,54 @@ test('Re-arrange boxes removes overlaps in one undo step', async ({ page }) => {
   await expect.poll(async () => overlap(await rect(a), await rect(b))).toBe(false)
   expect(await rect(a)).toEqual(before.a)
   expect(await rect(c)).toEqual(before.c)
-  expect(Math.round((await rect(b)).x)).toBe(Math.round(before.b.x))
+  // Stacked and 60px off: one column, so it lines up with the box above.
+  expect(Math.round((await rect(b)).x)).toBe(Math.round(before.a.x))
   await canvas.focus()
   await page.keyboard.press(`${MOD}+z`)
   await expect.poll(async () => Math.round((await rect(b)).y)).toBe(Math.round(before.b.y))
+})
+
+const arrange = async (page: Page) => {
+  const cr = await rect(page.getByTestId('canvas'))
+  await page.mouse.click(cr.x + 30, cr.y + 40, { button: 'right' })
+  await page.getByRole('menuitem', { name: 'Re-arrange boxes' }).click()
+}
+
+test('Re-arrange boxes moves a handle bar off the text of the box above', async ({ page }) => {
+  const a = await boxWithText(page, 100, 100, 'first box\nline two\nline three')
+  const b = await boxWithText(page, 100, 400, 'second box')
+  // The bodies are clear of each other; only B's bar lies over A's last line.
+  await moveBoxTo(page, b, a, 0, Math.round((await rect(a)).height) + 4)
+  const bar = () => rect(b.locator('.slate-box-bar'))
+  expect(overlap(await bar(), await rect(a))).toBe(true)
+  const before = await rect(a)
+  await arrange(page)
+  await expect.poll(async () => overlap(await bar(), await rect(a))).toBe(false)
+  expect(await rect(a)).toEqual(before)
+})
+
+test('Re-arrange boxes lines up a crooked column and leaves the box beside it', async ({ page }) => {
+  const a = await boxWithText(page, 100, 100, 'top of the column')
+  const b = await boxWithText(page, 170, 250, 'a little to the right')
+  const c = await boxWithText(page, 700, 250, 'another column')
+  const before = { a: await rect(a), b: await rect(b), c: await rect(c) }
+  await arrange(page)
+  await expect.poll(async () => Math.round((await rect(b)).x)).toBe(Math.round(before.a.x))
+  expect(await rect(a)).toEqual(before.a)
+  expect(await rect(c)).toEqual(before.c)
+  expect((await rect(b)).y).toBe(before.b.y)
+  await page.getByTestId('canvas').focus()
+  await page.keyboard.press(`${MOD}+z`)
+  await expect.poll(async () => Math.round((await rect(b)).x)).toBe(Math.round(before.b.x))
+})
+
+test('a box with empty lines keeps its height once scrolled out of view', async ({ page }) => {
+  const a = await boxWithText(page, 100, 100, 'first line\n\n\n\nlast line')
+  const height = (await rect(a)).height
+  // Each new box lengthens the canvas by 400px, until the first is well off screen.
+  for (let y = 600; y <= 2600; y += 400) await boxWithText(page, 500, y, 'further down')
+  await expect(a.getByTestId('box-static')).toHaveCount(1)
+  expect((await rect(a)).height).toBe(height)
 })
 
 test('Re-arrange boxes is disabled when nothing overlaps', async ({ page }) => {

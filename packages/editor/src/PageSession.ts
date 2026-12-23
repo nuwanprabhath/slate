@@ -1,5 +1,5 @@
 import { UndoManager, type LoroDoc } from 'loro-crdt'
-import { PageDoc, arrangeBoxes, importParts, computePush, hasOverlaps, contentToJSON, settleOverlaps, type BoxCopy, type BoxPatch, type BoxRect, type BoxState, type PMJSON } from '@slate/core'
+import { PageDoc, arrangeBoxes, importParts, computePush, contentToJSON, repairFieldLinks, settleOverlaps, type BoxCopy, type BoxPatch, type BoxRect, type BoxState, type PMJSON } from '@slate/core'
 import { isEmptyContent } from './emptyBox'
 import { schema } from './extensions'
 import { findInPage, replaceInPageDoc, type FindMatch, type FindOptions, type ReplaceChoice } from './find'
@@ -79,7 +79,11 @@ export class PageSession {
   }
 
   static async open(pageId: string, persistence: DocPersistence): Promise<PageSession> {
-    return new PageSession(pageId, PageDoc.fromUpdates(await persistence.load(pageDocId(pageId))), persistence)
+    const session = new PageSession(pageId, PageDoc.fromUpdates(await persistence.load(pageDocId(pageId))), persistence)
+    // Pages imported before field codes were converted still hold them as text. After the
+    // constructor, so the repair is saved; sys:*, so undo does not bring the codes back.
+    repairFieldLinks(session.page, 'sys:field-links')
+    return session
   }
 
   get doc(): LoroDoc {
@@ -242,15 +246,14 @@ export class PageSession {
     return this.snapshot.map((b) => ({ id: b.id, x: b.x, y: b.y, width: b.width, height: this.heights.get(b.id) ?? 0 }))
   }
 
-  /** Whether "Re-arrange boxes" would change anything: some boxes overlap. */
+  /** Whether "Re-arrange boxes" would change anything. */
   canArrange(): boolean {
-    return this.snapshot.length >= 2 && hasOverlaps(this.rects())
+    return arrangeBoxes(this.rects()).size > 0
   }
 
-  /** "Re-arrange boxes": moves boxes down until none overlap, as one undo step. */
+  /** "Re-arrange boxes": lines columns up and clears every box and handle bar, as one undo step. */
   arrange(): void {
-    const moved = arrangeBoxes(this.rects())
-    if (moved.size > 0) this.ownStep(() => this.page.moveBoxes(moved))
+    this.updateBoxes(arrangeBoxes(this.rects()))
   }
 
   /** Runs an editor change (an image resize) that undo takes back by itself, not with the edits just before. */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
-import type { PMJSON } from '@slate/core'
+import { HANDLE_BAR_HEIGHT, type PMJSON } from '@slate/core'
 import { activeEditor } from './activeEditor'
 import { Box, type GroupDrag } from './Box'
 import { boxClipboard, clipMatches, copyBoxes, cutBoxes, duplicateBoxes, pasteBoxes } from './boxClipboard'
@@ -28,8 +28,6 @@ type PendingInput = { text: string } | { enter: true } | { html: string; plain: 
 const isMod = (e: KeyboardEvent) => e.metaKey || e.ctrlKey
 /** Cmd on macOS, Ctrl elsewhere: the multi-select modifier, as in the platform's file managers. */
 const isSelectMod = (e: { metaKey: boolean; ctrlKey: boolean }) => (navigator.platform.startsWith('Mac') ? e.metaKey : e.ctrlKey)
-/** `.slate-box-bar`'s height in canvas.css. */
-const HANDLE_HEIGHT = 18
 const NO_SELECTION: ReadonlySet<string> = new Set()
 
 export function Canvas({ session, conflicts, onConflictClick }: CanvasProps) {
@@ -58,7 +56,7 @@ export function Canvas({ session, conflicts, onConflictClick }: CanvasProps) {
 
   // A handle bar stacks above every box body, so where one lies over another box it would catch
   // clicks on that box's text unseen: those handles are always drawn.
-  const covering = useMemo(() => coveringHandles(boxes, HANDLE_HEIGHT, (id) => session.heightOf(id)), [boxes, session])
+  const covering = useMemo(() => coveringHandles(boxes, HANDLE_BAR_HEIGHT, (id) => session.heightOf(id)), [boxes, session])
 
   // Coming back to a page puts it where it was scrolled to, before the first paint.
   useLayoutEffect(() => {

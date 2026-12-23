@@ -1,3 +1,4 @@
+import { linkFieldCodesInDom } from '@slate/core'
 import { parseHTML } from 'linkedom'
 import { ImportPageError } from './graph'
 
@@ -27,50 +28,9 @@ function simplifyTags(root: Element): void {
   for (const icon of Array.from(root.querySelectorAll('.note-tag-icon'))) icon.remove()
 }
 
-// OneNote stores some links as Word-style field codes; one2html leaves them in the text as
-// U+FDDF `HYPERLINK "url"` followed by the display text (to the end of the run).
-const FIELD_LINK = /﷟HYPERLINK\s+"([^"]*)"/
-
-function linkFieldCodes(root: Element): void {
-  const doc = root.ownerDocument
-  const walker: Text[] = []
-  const collect = (node: Node) => {
-    for (const child of Array.from(node.childNodes)) {
-      if (child.nodeType === 3) walker.push(child as Text)
-      else collect(child)
-    }
-  }
-  collect(root)
-  const global = new RegExp(FIELD_LINK.source, 'g')
-  for (const text of walker) {
-    const value = text.data
-    global.lastIndex = 0
-    let m = global.exec(value)
-    if (!m) continue
-    const parts: Node[] = []
-    let cursor = 0
-    // One pass per text node: each display text runs to the next field code or the end of the node.
-    while (m) {
-      if (m.index > cursor) parts.push(doc.createTextNode(value.slice(cursor, m.index)))
-      const start = m.index + m[0].length
-      const next = value.indexOf('﷟', start)
-      const end = next < 0 ? value.length : next
-      const a = doc.createElement('a')
-      a.setAttribute('href', m[1]!)
-      a.textContent = end > start ? value.slice(start, end) : m[1]!
-      parts.push(a)
-      cursor = end
-      global.lastIndex = end
-      m = global.exec(value)
-    }
-    if (cursor < value.length) parts.push(doc.createTextNode(value.slice(cursor)))
-    text.replaceWith(...parts)
-  }
-}
-
 /** Keeps the content, drops what only styled one2html's own page. */
 function clean(root: Element): void {
-  linkFieldCodes(root)
+  linkFieldCodesInDom(root, root.ownerDocument)
   simplifyTags(root)
   for (const el of Array.from(root.querySelectorAll('script, style, svg'))) el.remove()
   for (const el of Array.from(root.querySelectorAll('div.outline-element'))) unwrap(el)
