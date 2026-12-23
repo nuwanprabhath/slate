@@ -116,8 +116,8 @@ can cancel runs. Reconsider it if two of the next five releases wait more than 1
 
 | Where | Up to 0.9.3 | Now, or proposed |
 | --- | --- | --- |
-| pre-push | typecheck, unit tests | Done: left to CI. The confirmation, CI and cadence checks stay; they need local state. |
-| `merge-wp` | typecheck, lint, guards, unit, main and spec e2e on the merge result | Not done. It could push the unsigned merge commit to `ci/<branch>`, wait for a green run, then sign the same tree. It publishes the branch before the merge, so it is your call. |
+| pre-push | typecheck, unit tests | Done: left to CI. The hook refuses main until CI passed on it. The confirmation, CI and cadence checks stay; they need local state. |
+| `merge-wp` | typecheck, lint, guards, unit, main and spec e2e on the merge result | Done. `scripts/test-merge.mjs` pushes the unsigned merge commit to `ci/merge-*` and follows its run; `merge-wp` signs only a merge with a green one. The branch is public before the merge. `--local` is the fallback. |
 | Stop hook | typecheck, lint, guards, the unit tests a change needs | Keep. It is the agents' feedback, and agents never push. |
 | Checklist | `e2e:packaged` | Not done. A Linux job could run it; nobody has tried it there. |
 

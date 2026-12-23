@@ -28,20 +28,19 @@ done
 if echo "$refs" | awk '$3 == "refs/heads/main" { found = 1 } END { exit !found }'; then
   node "$main/tools/guards/quality-cadence.mjs" status || true
 fi
-# Tests make git repositories of their own: git's variables for this push (GIT_DIR, set when the
-# push comes from a worktree) would point their git commands at this repository instead.
-unset $(git rev-parse --local-env-vars)
-# Whole-repo checks too slow for every commit, unless GitHub runs them: release/** and ci/** get the whole gate there
-# (.github/workflows/ci.yml), and a commit CI already passed needs no second run here.
-local_checks=0
+# No test runs on this machine: main moves only to a commit GitHub's CI passed (.github/workflows/ci.yml runs the whole
+# gate on ci/**, release/** and pull requests). Any other branch may be pushed as it is.
 while read -r _ sha ref _; do
   case "$sha" in '' | *[!0]*) ;; *) continue ;; esac
-  case "$ref" in '' | refs/heads/release/* | refs/heads/ci/*) continue ;; esac
-  node "$main/tools/guards/release-ci-gate.mjs" "$(git rev-parse "$sha^{commit}")" >/dev/null 2>&1 || local_checks=1
+  [ "$ref" = refs/heads/main ] || continue
+  commit=$(git rev-parse "$sha^{commit}")
+  echo "pre-push: asking GitHub whether CI passed on $(git rev-parse --short "$commit")..."
+  # A merge on main is a new commit, but CI passed on the same parents and tree before merge-wp made it.
+  node "$main/scripts/agents/merge-test.mjs" passed "$commit" 2>/dev/null && continue
+  node "$main/tools/guards/release-ci-gate.mjs" "$commit" >/dev/null 2>&1 && continue
+  echo "pre-push: main is not pushed: CI has not passed on this commit. Have GitHub test it, then push again:" >&2
+  echo "  git push origin $commit:refs/heads/ci/main-$(git rev-parse --short "$commit")" >&2
+  exit 1
 done <<EOF
 $refs
 EOF
-[ "$local_checks" = 1 ] && echo 'pre-push: CI has not passed on this commit, so typecheck and the unit tests run here...'
-if [ "$local_checks" = 1 ]; then
-  npm run typecheck && npm test || exit 1
-fi

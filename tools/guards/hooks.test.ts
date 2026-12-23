@@ -48,11 +48,16 @@ describe('git hooks and CI', () => {
     expect(read('.github/workflows/ci.yml')).toContain('uses: ./.github/workflows/verify.yml')
   })
 
-  it('pre-push leaves typecheck and the tests to CI only for release/** and ci/**, or a commit CI passed', () => {
+  it('pre-push refuses main unless CI passed on the commit, or on the same merge, and runs no test here', () => {
     const hook = read('.githooks/pre-push')
-    expect(hook).toMatch(/case "\$ref" in '' \| refs\/heads\/release\/\* \| refs\/heads\/ci\/\*\) continue ;; esac/)
-    expect(hook).toMatch(/release-ci-gate\.mjs" "\$\(git rev-parse "\$sha\^\{commit\}"\)" >\/dev\/null 2>&1 \|\| local_checks=1/)
-    expect(hook).toMatch(/if \[ "\$local_checks" = 1 \]; then\n {2}npm run typecheck && npm test \|\| exit 1\nfi/)
+    const gate = hook.slice(hook.indexOf('while read'))
+    expect(gate).toMatch(/\[ "\$ref" = refs\/heads\/main \] \|\| continue/)
+    // Each way past the refusal is a passed CI run, asked of the main checkout's own copy.
+    expect(gate.match(/&& continue/g)).toHaveLength(2)
+    expect(gate).toMatch(/node "\$main\/scripts\/agents\/merge-test\.mjs" passed "\$commit" 2>\/dev\/null && continue/)
+    expect(gate).toMatch(/node "\$main\/tools\/guards\/release-ci-gate\.mjs" "\$commit" >\/dev\/null 2>&1 && continue/)
+    expect(gate).toMatch(/not pushed: CI has not passed[^\n]*\n[^\n]*\n {2}exit 1\ndone/)
+    expect(hook).not.toMatch(/npm (test|run)/)
     const ci = read('.github/workflows/ci.yml')
     expect(ci).toContain("branches: [main, 'release/**', 'ci/**']")
   })

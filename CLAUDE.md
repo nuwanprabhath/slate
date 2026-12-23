@@ -138,6 +138,13 @@ The pre-push hook (the main checkout's `check-push.mjs`) refuses to push main if
 - a commit new on main's first-parent line is neither a merge signed by merge-wp nor inside a
   confirmed range.
 
+It also refuses main until CI passed on the commit, or on the same merge before it was signed. The tests of a merge or a
+push run on GitHub, never on the maintainer's machine:
+1. `node scripts/test-merge.mjs <branch>` (anyone, agents too) pushes the merge of the branch into main to a throwaway
+   `ci/merge-*` branch, which is public, and follows the run (about 15 minutes).
+2. `merge-wp.sh <branch>` works out the same merge commit, asks GitHub for its green run, and refuses without one. A new
+   commit on main or on the branch needs a new run. `--local` runs the checks on this machine, for when GitHub is down.
+
 `merge-wp.sh <branch>`, run by the maintainer, signs its merge (`Merge-WP-Signature:`) and asks the
 same way for that one branch's guard changes.
 
