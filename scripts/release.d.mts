@@ -29,5 +29,6 @@ export const MAX_REQUEUES: number
 export function newestHeading(changelog: string): { version: string; dated: boolean } | null
 export function refusals(facts: Facts): string[]
 export function runVerdict(run: Pick<Run, 'conclusion'>, jobs: Job[]): { state: 'passed' | 'requeue' | 'failed'; jobs?: string[] }
-export function follow(o: { what: string; find: () => Run | null; jobsOf: (run: Run) => Job[]; requeue: (run: Run) => void; wait: () => Promise<void>; log: (line: string) => void }): Promise<string | null>
+export function follow(o: { what: string; find: () => Run | null; jobsOf: (run: Run) => Job[]; requeue: (run: Run) => void; wait: () => Promise<void>; log: (line: string) => void; status?: (line: string) => void }): Promise<string | null>
+export function confirmed(version: string, ask: () => Promise<string>): Promise<boolean>
 export function missingAssets(names: string[]): string[]
