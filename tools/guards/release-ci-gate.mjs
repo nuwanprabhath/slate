@@ -4,9 +4,12 @@
 // The release workflow publishes what CI built on release/<version> (scripts/release.mjs) and runs no check of its own,
 // and a pushed tag can be neither moved nor deleted: a tag on a commit CI has not passed would only burn its version.
 import { execFileSync } from 'node:child_process'
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 /**
- * What to do about a tag on a commit whose CI runs are `runs` (newest first, as `gh run list` gives them):
+ * What to do about a tag on a commit whose CI runs on a push are `runs` (newest first, as `gh run list` gives them; a pull
+ * request's run tests another merge, so it neither passes nor blocks the commit):
  * null to go ahead, or why not, naming what to do.
  */
 export function ciVerdict(runs, sha) {
@@ -21,7 +24,7 @@ export function ciVerdict(runs, sha) {
   return null
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const sha = process.argv[2]
   if (!sha) {
     console.error('usage: release-ci-gate.mjs <commit-sha>')
@@ -29,7 +32,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   let runs
   try {
-    runs = JSON.parse(execFileSync('gh', ['run', 'list', '--workflow', 'ci.yml', '--commit', sha, '--limit', '5', '--json', 'databaseId,status,conclusion'], { encoding: 'utf8', timeout: 20_000 }))
+    runs = JSON.parse(execFileSync('gh', ['run', 'list', '--workflow', 'ci.yml', '--event', 'push', '--commit', sha, '--limit', '5', '--json', 'databaseId,status,conclusion'], { encoding: 'utf8', timeout: 20_000 }))
   } catch (error) {
     console.error(`pre-push: could not ask GitHub about CI on ${sha.slice(0, 8)} (${String(error.message).split('\n')[0]}). Install and sign in to gh, then push the tag again.`)
     process.exit(1)

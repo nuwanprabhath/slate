@@ -52,10 +52,9 @@ describe('git hooks and CI', () => {
     const hook = read('.githooks/pre-push')
     const gate = hook.slice(hook.indexOf('while read'))
     expect(gate).toMatch(/\[ "\$ref" = refs\/heads\/main \] \|\| continue/)
-    // Each way past the refusal is a passed CI run, asked of the main checkout's own copy.
-    expect(gate.match(/&& continue/g)).toHaveLength(2)
-    expect(gate).toMatch(/node "\$main\/scripts\/agents\/merge-test\.mjs" passed "\$commit" 2>\/dev\/null && continue/)
-    expect(gate).toMatch(/node "\$main\/tools\/guards\/release-ci-gate\.mjs" "\$commit" >\/dev\/null 2>&1 && continue/)
+    // The one way past the refusal is a passed CI run, asked of the main checkout's own copy.
+    expect(gate.match(/&& continue/g)).toHaveLength(1)
+    expect(gate).toMatch(/node "\$main\/scripts\/agents\/merge-test\.mjs" passed "\$commit" && continue/)
     expect(gate).toMatch(/not pushed: CI has not passed[^\n]*\n[^\n]*\n {2}exit 1\ndone/)
     expect(hook).not.toMatch(/npm (test|run)/)
     const ci = read('.github/workflows/ci.yml')

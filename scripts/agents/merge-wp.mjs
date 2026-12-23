@@ -90,7 +90,7 @@ async function main() {
     process.exit(64)
   }
   const here = resolve(fileURLToPath(new URL('../..', import.meta.url)))
-  const sh = (cmd, cmdArgs, opts = {}) => spawnSync(cmd, cmdArgs, { cwd: here, encoding: 'utf8', ...opts })
+  const sh = (cmd, cmdArgs, opts = {}) => spawnSync(cmd, cmdArgs, { cwd: here, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, ...opts })
   const git = (...gitArgs) => sh('git', gitArgs).stdout?.trim() ?? ''
   const fail = (msg) => {
     process.stderr.write(`merge-wp: ${msg}\n`)

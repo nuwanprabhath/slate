@@ -1,10 +1,12 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 // @ts-expect-error -- plain JavaScript with no declaration file; the calls below pin its shape
-import { isPassingTest, mergedTree, passingTest, repositoryOf, testCommit } from '../../scripts/agents/merge-test.mjs'
+import { isPassingTest, mergedTree, passingTest, repositoryOf, testCommit, thisRepository } from '../../scripts/agents/merge-test.mjs'
+// @ts-expect-error -- plain JavaScript with no declaration file
+import { readableDiff } from '../../scripts/agents/check-push.mjs'
 import { read } from './repo'
 
 const REPO = 'someone/slate'
@@ -12,14 +14,17 @@ const SHA = 'a'.repeat(40)
 const green = { path: '.github/workflows/ci.yml', event: 'push', head_sha: SHA, head_branch: 'ci/merge-x', head_repository: { full_name: REPO }, status: 'completed', conclusion: 'success', html_url: 'https://github.com/run/1' }
 
 describe('merge-test: which CI run stands for a merge', () => {
-  it('only a finished, green run of ci.yml, pushed to ci/** of this repository at exactly that commit', () => {
+  it('only a finished, green run of ci.yml, pushed to ci/** or release/** of this repository at exactly that commit', () => {
     expect(isPassingTest(green, { sha: SHA, repository: REPO })).toBe(true)
+    expect(isPassingTest({ ...green, head_branch: 'release/1.2.3' }, { sha: SHA, repository: REPO })).toBe(true)
     for (const over of [
       { path: '.github/workflows/other.yml' },
       { event: 'pull_request' },
       { event: 'workflow_dispatch' },
       { head_sha: 'b'.repeat(40) },
       { head_branch: 'fix/x' },
+      { head_branch: 'main' },
+      { head_branch: null },
       { head_repository: { full_name: 'fork/slate' } },
       { head_repository: null },
       { status: 'in_progress', conclusion: null },
@@ -35,6 +40,7 @@ describe('merge-test: which CI run stands for a merge', () => {
   it('reads the repository from either form of a GitHub address, and nothing else', () => {
     for (const url of ['git@github.com:someone/slate.git', 'https://github.com/someone/slate.git\n', 'https://github.com/someone/slate']) expect(repositoryOf(url)).toBe(REPO)
     expect(repositoryOf('git@example.com:someone/slate.git')).toBeNull()
+    expect(thisRepository()).toBe(repositoryOf(JSON.parse(read('package.json')).repository.url))
   })
 })
 
@@ -85,6 +91,32 @@ describe('merge-test: the commit CI tests', () => {
   it('is none when the branches conflict', () => {
     expect(mergedTree(base, clash, git)).toBeNull()
   }, 60_000)
+})
+
+describe('the push checks fail closed', () => {
+  it('started through a symlink, each still checks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slate-symlink-'))
+    try {
+      for (const [script, args, input] of [
+        ['scripts/agents/merge-test.mjs', [], ''],
+        ['tools/guards/release-ci-gate.mjs', [], ''],
+        ['scripts/agents/check-push.mjs', [], `refs/heads/main ${'a'.repeat(40)} refs/heads/main ${'0'.repeat(40)}\n`],
+      ] as const) {
+        const link = join(dir, script.split('/').at(-1)!)
+        symlinkSync(join(process.cwd(), script), link)
+        expect(spawnSync(process.execPath, [link, ...args], { input }).status, script).not.toBe(0)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('a range git cannot read is a change nobody confirmed, not "no change"', () => {
+    const gone = readableDiff(() => ({ status: 128, stdout: '' }))
+    expect(gone('A', 'B')).toMatch(/^unreadable/)
+    expect(gone('A', 'A')).toBe('')
+    expect(readableDiff(() => ({ status: 0, stdout: '' }))('A', 'B')).toBe('')
+  })
 })
 
 describe('merge-wp: main gets only a merge CI passed on', () => {

@@ -35,9 +35,8 @@ while read -r _ sha ref _; do
   [ "$ref" = refs/heads/main ] || continue
   commit=$(git rev-parse "$sha^{commit}")
   echo "pre-push: asking GitHub whether CI passed on $(git rev-parse --short "$commit")..."
-  # A merge on main is a new commit, but CI passed on the same parents and tree before merge-wp made it.
-  node "$main/scripts/agents/merge-test.mjs" passed "$commit" 2>/dev/null && continue
-  node "$main/tools/guards/release-ci-gate.mjs" "$commit" >/dev/null 2>&1 && continue
+  # On the commit itself, or for a merge on the same parents and tree, tested before merge-wp made it.
+  node "$main/scripts/agents/merge-test.mjs" passed "$commit" && continue
   echo "pre-push: main is not pushed: CI has not passed on this commit. Have GitHub test it, then push again:" >&2
   echo "  git push origin $commit:refs/heads/ci/main-$(git rev-parse --short "$commit")" >&2
   exit 1
