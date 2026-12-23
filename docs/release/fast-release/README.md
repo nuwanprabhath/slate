@@ -83,8 +83,8 @@ nothing ties x64 to the released commit. A failed scheduled nightly is owed a tr
 | --- | --- |
 | A fork or pull request supplies the packages | The run must be `ci.yml`, event `push`, branch `release/<version>`, this repository, exactly the tagged commit, finished and green. Its workflow file is therefore the tagged commit's own. |
 | A run that skipped checks | `seal` needs every job. Runs on main and `ci/**` have no manifest, so they never qualify. |
-| Another job of the run adds or replaces an artefact (npm packages run in the test and SBOM jobs) | Each building job reports hashes as job outputs, which only that job can set. `seal` runs last, without npm. `publish` downloads by exact name and refuses a changed, missing or extra file before signing. Before, any `release-*` artefact of the run was signed. |
-| Artefacts change between CI and the tag | They are immutable once the run ends; a deleted or expired one stops the release (14 days). |
+| Another job of the run adds or replaces an artefact (npm packages run in the test and SBOM jobs) | Each building job reports hashes as job outputs, which only that job can set. A job may name only the kinds of file it builds, so the SBOM or evidence job cannot add a package. `seal` runs last, without npm. `publish` downloads by exact name and refuses a changed, missing or extra file before signing. Before, any `release-*` artefact of the run was signed. |
+| Artefacts change between CI and the tag | `publish` checks every file against the manifest. The manifest itself rests on GitHub taking no upload for a finished run, which is not tested here; a deleted or expired one stops the release (14 days). |
 | A tag on another commit | Unchanged: ancestor of main, version match, `release` environment for `v*` tags only. |
 
 Not covered, as before: a malicious npm package inside a packaging job can change what that job builds.
@@ -101,7 +101,8 @@ its own KATs, database tests and packaged smoke. Only the nightly on main saves 
 scripts, sources, FIPS pin, node-gyp version, runner OS and compiler. A new key means a cold run until the next nightly.
 
 **D-1 secrets.** The macOS certificate must be present where the app is built, so those (still empty) secrets are now read
-on `release/**` instead of `v*`. Before setting them, put them in an environment limited to `release/**`. The Linux
+on `release/**` instead of `v*`. Before setting them, give the macOS packaging job an `environment:` limited to `release/**`, put them there, and make packaging fail when
+they are expected but empty: without the `environment:` they arrive empty and the app stays ad-hoc signed. The Linux
 package key moves to the `publish` job.
 
 ## macOS machines
@@ -147,4 +148,5 @@ and release the old way.
 
 ## Seen on the way, not changed
 
-- one2html is built with an unpinned Rust nightly, and it ships.
+- one2html is built with an unpinned Rust nightly, and it ships. The cache key leaves the nightly out, so test jobs can
+  run an older one2html than the package holds; pinning the date closes both.

@@ -87,11 +87,22 @@ describe('the files the release job signs', () => {
     expect(check({ version: '0.9.5' })).toEqual(['latest-linux.yml is for version 0.9.4, not 0.9.5', 'latest-mac.yml is for version 0.9.4, not 0.9.5'])
   })
 
+  it('a job cannot add a file it does not build, even with a matching hash', () => {
+    for (const part of ['sbom', 'evidence', 'linux-x64', 'darwin-arm64'] as const) {
+      const name = part === 'linux-x64' ? 'evil.dmg' : 'evil.deb'
+      const with1 = structuredClone(parts) as Record<string, Record<string, string>>
+      with1[part]![name] = 'e'.repeat(64)
+      expect(() => manifest({ repository: REPO, commit: SHA, runId: '7', parts: with1 })).toThrow(`the ${part} job reported ${name}`)
+      const files = new Map(Object.values(with1).flatMap((p) => Object.entries(p)))
+      expect(check({ files, manifest: { ...sealed(), parts: with1 } })).toEqual([`${part}: ${name} is not a file that job builds`])
+    }
+  })
+
   it('no manifest is written while a job reported no package, and a name in two parts is refused', () => {
     expect(() => manifest({ repository: REPO, commit: SHA, runId: '7', parts: { ...parts, 'darwin-arm64': {} } })).toThrow(/darwin-arm64 job reported no/)
     const m = sealed()
     m.parts.sbom!['Slate.dmg'] = '4'.repeat(64)
-    expect(check({ manifest: m })).toEqual(['Slate.dmg is in two parts of the manifest'])
+    expect(check({ manifest: m })).toEqual(['sbom: Slate.dmg is not a file that job builds', 'Slate.dmg is in two parts of the manifest'])
   })
 
   it('hashes the files with the named suffixes, and refuses a suffix nothing matches', () => {

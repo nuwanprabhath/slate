@@ -24,6 +24,16 @@ describe('linkFieldRuns properties', () => {
     )
   }, fuzzTimeout(10_000))
 
+  it('T-FLD-03: a long run of spaces anywhere in a code costs no more than its length', () => {
+    const gap = ' '.repeat(200_000)
+    const start = performance.now()
+    for (const code of [`"${gap}"`, `${gap}"https://a.example"`, `\\l${gap}"x"`, `"https://a.example"${gap}\\l "x"`, gap, `"${gap}`, `\\l${gap}`]) {
+      linkFieldRuns([{ text: `\uFDDFHYPERLINK ${code} shown`, linked: false }])
+    }
+    // Milliseconds when linear; rescanning from each space takes most of a minute.
+    expect(performance.now() - start).toBeLessThan(2_000)
+  })
+
   it('T-FLD-02: text without a marker is left as it is', () => {
     fc.assert(
       fc.property(fc.array(word, { maxLength: 8 }), fc.array(fc.nat(), { maxLength: 6 }), (words, at) => {

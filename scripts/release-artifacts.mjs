@@ -22,6 +22,11 @@ const REQUIRED = {
   sbom: [/^slate-sbom\.cdx\.json$/],
   evidence: [/^traceability-evidence\.json$/],
 }
+/** What a part may hold besides: the blockmap of a package it built. */
+const OPTIONAL = { 'darwin-arm64': [/\.(?:dmg|zip)\.blockmap$/] }
+
+/** The files a part names that are not its to build: the SBOM and evidence jobs run npm code, and must not add a package. */
+const foreign = (part, names) => names.filter((n) => ![...REQUIRED[part], ...(OPTIONAL[part] ?? [])].some((re) => re.test(n)))
 
 /**
  * Whether a release of `version` may stand on this run: ci.yml, started by a push of exactly this commit to
@@ -51,6 +56,8 @@ export function manifest({ repository, commit, runId, parts }) {
     const names = Object.keys(parts[part] ?? {})
     const missing = REQUIRED[part].filter((re) => !names.some((n) => re.test(n)))
     if (missing.length > 0) throw new Error(`the ${part} job reported no ${missing.map(String).join(', ')}`)
+    const extra = foreign(part, names)
+    if (extra.length > 0) throw new Error(`the ${part} job reported ${extra.join(', ')}, which it does not build`)
   }
   return { format: 'slate-release-manifest', version: 1, repository, commit, runId, parts }
 }
@@ -69,6 +76,7 @@ export function problems({ files, feeds, manifest: m, repository, commit, versio
   for (const part of PARTS) {
     const entries = Object.entries(m.parts?.[part] ?? {})
     for (const re of REQUIRED[part]) if (!entries.some(([n]) => re.test(n))) out.push(`${part}: no file matches ${String(re)}`)
+    for (const name of foreign(part, entries.map(([n]) => n))) out.push(`${part}: ${name} is not a file that job builds`)
     for (const [name, sha256] of entries) {
       if (expected.has(name)) out.push(`${name} is in two parts of the manifest`)
       expected.set(name, sha256)

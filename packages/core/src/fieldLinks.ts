@@ -9,13 +9,15 @@ import type { PageDoc } from './page'
 const MARKER = /[\uFDD0-\uFDEF]/g
 /** A quoted argument never holds a marker: an unclosed quote must not swallow the next field. */
 const QUOTED = String.raw`"[^"\uFDD0-\uFDEF]*"`
-const SWITCH = String.raw`\s*\\(?:[lot]\s*${QUOTED}|[mnh](?![a-z]))`
+/** Without the space before it: a global search that starts on `\s*` rescans every run of spaces from each space. */
+const SWITCH_BODY = String.raw`\\(?:[lot]\s*${QUOTED}|[mnh](?![a-z]))`
+const SWITCH = String.raw`\s*${SWITCH_BODY}`
 const FIELD = new RegExp(String.raw`[\uFDD0-\uFDEF]\s*HYPERLINK(?![a-z])((?:${SWITCH})*(?:\s*${QUOTED})?(?:${SWITCH})*)`, 'g')
 
 /** Where a field points (`href`) and what stands for it when it has no display text (`name`). */
 function targetOf(args: string): { href?: string; name: string } | null {
   const anchor = /\\l\s*"([^"]*)"/.exec(args)?.[1]
-  const url = /"([^"]*)"/.exec(args.replace(new RegExp(SWITCH, 'g'), ''))?.[1]
+  const url = /"([^"]*)"/.exec(args.replace(new RegExp(SWITCH_BODY, 'g'), ''))?.[1]
   if (url === undefined) return anchor === undefined ? null : { name: anchor }
   const href = anchor ? `${url}#${anchor}` : url
   return { name: href, ...(href !== '' && isLinkHref(href) ? { href } : {}) }
