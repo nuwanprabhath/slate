@@ -7,7 +7,7 @@ import { cacheKey, INPUTS } from '../../../scripts/ci/native-cache-key.mjs'
 import type { Manifest, WorkflowRun } from '../../../scripts/release-artifacts.mjs'
 import { findRun, hashFiles, isReleasable, manifest, problems } from '../../../scripts/release-artifacts.mjs'
 import type { Facts, Job, Run } from '../../../scripts/release.mjs'
-import { follow, MAX_REQUEUES, missingAssets, newestHeading, refusals, runVerdict } from '../../../scripts/release.mjs'
+import { confirmed, follow, MAX_REQUEUES, missingAssets, newestHeading, refusals, runVerdict } from '../../../scripts/release.mjs'
 
 const REPO = 'nuwanprabhath/slate'
 const SHA = 'a'.repeat(40)
@@ -186,6 +186,13 @@ describe('waiting for CI', () => {
     expect((await play([null], [])).why).toBe('GitHub started no CI')
   })
 
+  it('says what it waits for at every look, not only when something changed', async () => {
+    const script = [null, ended(null), ended(null), ended('success')]
+    const said: string[] = []
+    await follow({ what: 'CI', find: () => script.shift() ?? null, jobsOf: () => [job('mac', null)], requeue: () => {}, wait: () => Promise.resolve(), log: () => {}, status: (l) => void said.push(l) })
+    expect(said).toEqual(['CI: waiting for GitHub to start it', 'CI: running', 'CI: running'])
+  })
+
   it('stops at a real failure without a re-run, and names the job', async () => {
     const r = await play([ended('failure')], [job('e2e', 'failure')])
     expect(r.requeued).toBe(0)
@@ -228,5 +235,20 @@ describe('the cache key of the native build', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('typing the version', () => {
+  const type = async (...answers: string[]) => {
+    let asked = 0
+    const yes = await confirmed('0.9.4', () => Promise.resolve(answers[asked++]!))
+    return { yes, asked }
+  }
+
+  it('an empty line is asked again; only the exact version publishes', async () => {
+    expect(await type('', '  ', '0.9.4')).toEqual({ yes: true, asked: 3 })
+    expect(await type(' 0.9.4 ')).toEqual({ yes: true, asked: 1 })
+    expect(await type('0.9.3')).toEqual({ yes: false, asked: 1 })
+    expect(await type('y', '0.9.4')).toEqual({ yes: false, asked: 1 })
   })
 })

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// scripts/agents/merge-wp.sh <branch>: merge a work package into the current branch (main) only if
-// the merged result passes typecheck, lint, guards and the tests, and the branch has the review its
+// scripts/agents/merge-wp.sh <branch> [--local]: merge a work package into the current branch (main) only if
+// GitHub's CI passed on the merged result (scripts/test-merge.mjs has it run; --local runs typecheck, lint, guards
+// and the tests here instead), and the branch has the review its
 // tier needs (review-gate.mjs reviewTier: security → .agent-reports/reviews/<slug>.md, architecture →
 // <slug>.architecture.md or the security review) in the main checkout. A branch that changes guard
 // files must be unlocked by a line the lead signed, and the person running this must confirm every
@@ -10,6 +11,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync } f
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { allowlist } from '../../tools/eslint-rules/paths.mjs'
+import { mergedTree, passingTest, testCommit, thisRepository } from './merge-test.mjs'
 import {
   checkReview,
   CONFIRM_MESSAGE,
@@ -79,15 +81,16 @@ export async function confirmGuardChanges({ subject, head, diff, sign, publicKey
 }
 
 async function main() {
-  const args = process.argv.slice(2)
+  const local = process.argv.includes('--local')
+  const args = process.argv.slice(2).filter((a) => a !== '--local')
   const batch = args[0] === '--confirm-guard-changes'
   const branch = batch ? null : args[0]
   if (!branch && !batch) {
-    process.stderr.write('usage: scripts/agents/merge-wp.sh <branch>\n       scripts/agents/merge-wp.sh --confirm-guard-changes [<from>..<to>]\n')
+    process.stderr.write('usage: scripts/agents/merge-wp.sh <branch> [--local]\n       scripts/agents/merge-wp.sh --confirm-guard-changes [<from>..<to>]\n')
     process.exit(64)
   }
   const here = resolve(fileURLToPath(new URL('../..', import.meta.url)))
-  const sh = (cmd, cmdArgs, opts = {}) => spawnSync(cmd, cmdArgs, { cwd: here, encoding: 'utf8', ...opts })
+  const sh = (cmd, cmdArgs, opts = {}) => spawnSync(cmd, cmdArgs, { cwd: here, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, ...opts })
   const git = (...gitArgs) => sh('git', gitArgs).stdout?.trim() ?? ''
   const fail = (msg) => {
     process.stderr.write(`merge-wp: ${msg}\n`)
@@ -143,6 +146,23 @@ async function main() {
   const commitProblems = conventionalProblems(messages)
   if (commitProblems.length > 0) fail(`commit messages the commit-msg hook should have refused: ${commitProblems.join('; ')}.`)
 
+  // Asked first: nobody should read and confirm a diff only to hear that it was never tested.
+  let testedTree = null
+  if (!local) {
+    const base = git('rev-parse', 'HEAD')
+    const how = `Have GitHub test the merge: node scripts/test-merge.mjs ${branch} (about 15 minutes), then run this again. Or run the tests on this machine: scripts/agents/merge-wp.sh ${branch} --local`
+    let url
+    try {
+      testedTree = mergedTree(base, head)
+      if (testedTree !== null) url = passingTest({ sha: testCommit({ base, head, tree: testedTree }), repository: thisRepository() })
+    } catch (e) {
+      fail(`could not ask GitHub whether CI passed on this merge (${e instanceof Error ? e.message.split('\n')[0] : e}). ${how}`)
+    }
+    if (testedTree === null) fail(`${branch} conflicts with main; resolve it on the branch (git merge main there) and try again.`)
+    if (!url) fail(`CI has not passed on the merge of ${branch} (${head.slice(0, 12)}) into ${base.slice(0, 12)}. ${how}`)
+    process.stdout.write(`merge-wp: CI passed on this exact merge: ${url}\n`)
+  }
+
   const guardFiles = changed.filter(isGuardFile)
   if (guardFiles.length > 0) {
     const unlockFile = join(commonDir, 'slate-guardrails-unlock')
@@ -183,7 +203,11 @@ async function main() {
     sh('git', ['merge', '--abort'])
     fail('the merge did not apply cleanly; resolve it on the branch (git merge main there) and try again.')
   }
-  const checks = [['typecheck'], ['lint'], ['guards'], ['test'], ['test:main'], ...(needsProductE2e(changed) ? [['e2e', '--', 'spec/']] : [])]
+  if (!local && git('write-tree') !== testedTree) {
+    sh('git', ['merge', '--abort'])
+    fail('the merge here is not the one CI tested; the merge was aborted. Is a git merge setting or driver of your own changing it? --local tests it on this machine.')
+  }
+  const checks = !local ? [] : [['typecheck'], ['lint'], ['guards'], ['test'], ['test:main'], ...(needsProductE2e(changed) ? [['e2e', '--', 'spec/']] : [])]
   for (const [script, ...rest] of checks) {
     process.stdout.write(`merge-wp: npm run ${script} ${rest.join(' ')}\n`)
     const r = sh('npm', ['run', script, '--silent', ...rest], { stdio: 'inherit' })

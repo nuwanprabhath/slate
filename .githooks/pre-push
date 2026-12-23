@@ -4,6 +4,7 @@
 # main checkout's copy, never the pushing branch's own (red team final F-4).
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 refs=$(cat)
+echo 'pre-push: checking merge signatures and guard-file changes...'
 echo "$refs" | node "$main/scripts/agents/check-push.mjs" || exit 1
 # A release tag waits, first and quickest, for CI to have passed on the commit it tags and to hold its packages
 # (the release workflow publishes those and builds nothing), then for the quality skills owed a
@@ -12,6 +13,7 @@ echo "$refs" | node "$main/scripts/agents/check-push.mjs" || exit 1
 # sets it. Again the main checkout's copies (tools/guards/quality-cadence.mjs).
 for sha in $(echo "$refs" | awk '$3 ~ /^refs\/tags\/v/ { print $2 }'); do
   commit=$(git rev-parse "$sha^{commit}")
+  echo 'pre-push: checking the release tag: CI, its packages, then the quality cadence...'
   node "$main/tools/guards/release-ci-gate.mjs" "$commit" || exit 1
   # release.yml publishes only what a release/<version> run built, and a pushed tag cannot be taken back.
   version=$(git show "$commit:package.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version')
@@ -26,19 +28,18 @@ done
 if echo "$refs" | awk '$3 == "refs/heads/main" { found = 1 } END { exit !found }'; then
   node "$main/tools/guards/quality-cadence.mjs" status || true
 fi
-# Tests make git repositories of their own: git's variables for this push (GIT_DIR, set when the
-# push comes from a worktree) would point their git commands at this repository instead.
-unset $(git rev-parse --local-env-vars)
-# Whole-repo checks too slow for every commit, unless GitHub runs them: release/** and ci/** get the whole gate there
-# (.github/workflows/ci.yml), and a commit CI already passed needs no second run here.
-local_checks=0
+# No test runs on this machine: main moves only to a commit GitHub's CI passed (.github/workflows/ci.yml runs the whole
+# gate on ci/**, release/** and pull requests). Any other branch may be pushed as it is.
 while read -r _ sha ref _; do
   case "$sha" in '' | *[!0]*) ;; *) continue ;; esac
-  case "$ref" in '' | refs/heads/release/* | refs/heads/ci/*) continue ;; esac
-  node "$main/tools/guards/release-ci-gate.mjs" "$(git rev-parse "$sha^{commit}")" >/dev/null 2>&1 || local_checks=1
+  [ "$ref" = refs/heads/main ] || continue
+  commit=$(git rev-parse "$sha^{commit}")
+  echo "pre-push: asking GitHub whether CI passed on $(git rev-parse --short "$commit")..."
+  # On the commit itself, or for a merge on the same parents and tree, tested before merge-wp made it.
+  node "$main/scripts/agents/merge-test.mjs" passed "$commit" && continue
+  echo "pre-push: main is not pushed: CI has not passed on this commit. Have GitHub test it, then push again:" >&2
+  echo "  git push origin $commit:refs/heads/ci/main-$(git rev-parse --short "$commit")" >&2
+  exit 1
 done <<EOF
 $refs
 EOF
-if [ "$local_checks" = 1 ]; then
-  npm run typecheck && npm test || exit 1
-fi

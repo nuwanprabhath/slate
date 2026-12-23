@@ -135,6 +135,9 @@ jobs:
         run: npm test
         env:
           SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-unit-linux.json
+      # vaultGate.test.ts starts the built slate-mcp, and is skipped without it.
+      - if: matrix.part == 'unit'
+        run: npm run build -w @slate/desktop
       - if: matrix.part == 'unit'
         run: npm run test:main
         env:
@@ -246,11 +249,11 @@ jobs:
       - run: npm run test:main
         env:
           SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-main-mac.json
-      # D6: macOS is a release target, so a smoke of the one path that proves the app starts, opens a vault and
+      # D6: macOS is a release target, so the product rules' specs, and a smoke of the one path that proves the app starts, opens a vault and
       # quits there: lock, unlock, type, quit. quit-clean is in it because the Electron crash reports it reads are
       # Mac-wide, so only a macOS runner can check them.
-      - name: E2E smoke (lock, unlock, type, quit)
-        run: npm run e2e -- lock.spec.ts click-to-type.spec.ts quit-clean.spec.ts
+      - name: E2E smoke (lock, unlock, type, quit) and the product rules
+        run: npm run e2e -- lock.spec.ts click-to-type.spec.ts quit-clean.spec.ts spec/autobullets.spec.ts spec/clipboard.spec.ts spec/formatting.spec.ts
         env:
           SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-smoke-mac.json
       - if: failure()

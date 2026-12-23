@@ -178,6 +178,7 @@ export const guardFilesBetween = (git, from, to) => git('diff', '--name-only', '
 
 /** `(from, to) => the guard-file diff text` ('' when no guard file differs), the text every confirmation hashes. */
 export const guardDiffWith = (git) => (from, to) => {
+  if (from === to) return ''
   const files = guardFilesBetween(git, from, to)
   return files.length === 0 ? '' : git('diff', '--no-color', '--no-ext-diff', '--no-renames', '--full-index', from, to, '--', ...files)
 }
@@ -199,10 +200,11 @@ export const confirmedFor = (text, { subject, head, hash }, publicKeyPem) => con
  * Whether pushing `local` over `remote` carries only confirmed guard-file changes: either none changed,
  * or one batch confirmation `<from>..<to>` covers them, `from` with the remote's guard files, `to` with
  * the local ones, and its hash is the guard diff between them. `guardDiff(from, to)` is the text.
+ * The newest confirmation is tried first: it is nearly always the one, and each older one costs git runs.
  */
 export function pushConfirmed({ guardDiff, confirmations: text, publicKey, remote, local }) {
   if (guardDiff(remote, local) === '') return true
-  return confirmations(text, publicKey).some(({ subject, head, hash }) => {
+  return confirmations(text, publicKey).reverse().some(({ subject, head, hash }) => {
     const m = /^(\S+)\.\.(\S+)$/.exec(subject)
     if (!m || m[2] !== head) return false
     return guardDiff(remote, m[1]) === '' && guardDiff(head, local) === '' && guardDiffHash(guardDiff(m[1], head)) === hash
