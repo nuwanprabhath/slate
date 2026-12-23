@@ -6,6 +6,14 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- css-what 8.1.0 (Dependabot #30), which fixes three medium advisories (GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4,
+  GHSA-9j36-46c5-8qff), and domutils 4.1.2 under the same selector library. The OneNote importer uses both.
+- hono 4.13.27 (GHSA-fchq-xxfc-3c5m, low). It comes with the MCP SDK.
+- semver 7.8.6 in the build tools. The open tar and plist advisories are in the packaging tools only, whose releases do
+  not accept the fixed major versions yet; neither is in the app.
+
 ### Added
 
 - Folio Classic: the Folio of 0.9.3 and before, for anyone who prefers it to the new one.
@@ -23,6 +31,10 @@ All notable changes to Slate are recorded here. The format follows
 - Boxes have a dotted grip and the privacy lock inside one bar. A private box is tinted amber.
 - Menus, dialogs, banners, the find bar and the lock screen share one set of corners, shadows and icons.
 
+- Dependencies, each at least a week old (Dependabot #31): Electron 45.7.0, loro-crdt 1.20.0, Tiptap 3.35.2,
+  Vite 8.4.2, Playwright 1.66.0 and the bundled Inter and Source Serif fonts. Notes written with loro-crdt 1.20.0 and
+  with 0.9.3's 1.19.1 were checked to read and merge both ways, so devices can update one at a time.
+
 ### Fixed
 
 - Re-arrange boxes left a box's handle bar over the text of the box above, and measured boxes with empty lines short
@@ -33,6 +45,9 @@ All notable changes to Slate are recorded here. The format follows
 - The notebook menu stayed open on Escape and on a click elsewhere.
 - In Liquid Glass, the page covered part of a section's or page's right-click menu.
 - The find bar was cut off at its left edge in a narrow window.
+- Nightly 96's fuzz failure was a fault in the test DOM, not in the app: it misread a comment ending in `</-->`, and a
+  picture that was only comment text came to life. The fuzzers leave that shape out, and an end-to-end test pastes it
+  into the real window, which reads it correctly.
 
 ## [0.9.3] - 2026-12-09
 

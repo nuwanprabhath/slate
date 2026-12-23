@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PageDoc, type PMJSON } from '@slate/core'
+import { PageDoc, repairFieldLinks, type PMJSON } from '@slate/core'
 import { pageDocId, PageSession, type DocPersistence } from '../src/PageSession'
 
 const FIELD = '\uFDDFHYPERLINK "https://example.com/a"'
@@ -48,6 +48,20 @@ describe('opening a page imported with literal field codes', () => {
   it('keeps the text of an unsafe one, unlinked', async () => {
     const { content } = await opened([para(text('\uFDDFHYPERLINK "javascript:alert(1)"click'))])
     expect(content).toEqual([para(text('click'))])
+  })
+
+  it('ends the same on two devices that each repair the page before they sync', async () => {
+    const blocks = [para(text(`a ${FIELD}the docs`), text(` b ${FIELD}`)), para(text(FIELD), text('bold', [{ type: 'bold' }]))]
+    const { updates } = stored(blocks)
+    const [a, b] = [PageDoc.fromUpdates(updates), PageDoc.fromUpdates(updates)]
+    expect(repairFieldLinks(a, 'sys:field-links')).toBe(true)
+    expect(repairFieldLinks(b, 'sys:field-links')).toBe(true)
+    const alone = a.boxContent(a.listBoxes()[0]!.id)
+    a.doc.import(b.doc.export({ mode: 'snapshot' }))
+    b.doc.import(a.doc.export({ mode: 'snapshot' }))
+    expect(a.boxContent(a.listBoxes()[0]!.id)).toEqual(alone)
+    expect(b.boxContent(b.listBoxes()[0]!.id)).toEqual(alone)
+    expect(JSON.stringify(alone)).not.toContain('HYPERLINK')
   })
 
   it('touches only the exact stored pattern', async () => {

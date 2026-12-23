@@ -14,7 +14,7 @@
 /* Quieter than B/I/U beside them, which show their own weight. */
 .toolbar button:has(> .tb-heading) { padding: 0 2px; }
 .toolbar .tb-heading { font-size: 13px; font-weight: 600; }
-/* Dimmed, not gone: with no box in edit the whole bar is disabled, and at 0.4 it looked washed out. */
+/* Dimmed, not gone: with no box in edit the whole bar is disabled. */
 .toolbar button:disabled, .toolbar select:disabled { opacity: 0.55; cursor: default; }
 /* Colours, chevron and padding come from controls.css; the widths keep text clear of the chevron. */
 .toolbar select { height: 28px; min-width: 72px; margin: 0 2px; font-size: 13px; }

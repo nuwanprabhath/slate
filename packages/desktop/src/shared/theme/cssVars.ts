@@ -36,8 +36,8 @@ export function themeToCssVars(spec: ThemeSpec): Record<string, string> {
   // A theme saved before controls had a colour of their own: its raised surface, not Dark's.
   if (spec.palette['control-bg'] === undefined && spec.palette['panel-2'] !== undefined) out['--control-bg'] = spec.palette['panel-2']
   if (spec.palette['control-border'] === undefined) out['--control-border'] = deriveControlBorder(spec.palette)
-  // A button is a shade of the text over the dialog's colour. It took the field colour, which several themes
-  // make the same as the dialog's: there a button had an edge and no fill.
+  // A shade of the text over the dialog's colour, not the field colour: several themes make that the same as the
+  // dialog's, which leaves a button an edge and no fill.
   out['--button-bg'] = toHex8(composite({ ...parseColor(out['--text']!)!, a: 0.07 }, parseColor(out['--popover']!)!))
   if (spec.material === 'glass') Object.assign(out, glassVars(spec))
   for (const s of SURFACES) {

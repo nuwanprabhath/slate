@@ -39,7 +39,7 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () =>
       window.removeEventListener('keydown', key)
     }
   }, [onClose])
-  // On the body: Glass gives the sidebar a layer of its own, and a menu inside it was drawn under the page.
+  // On the body: Glass gives the sidebar a layer of its own, and a menu inside it is drawn under the page.
   return createPortal(
     <div ref={ref} className={checks ? 'context-menu has-checks' : 'context-menu'} style={{ left: menu.x, top: menu.y }} role="menu">
       {menu.items.map((item, i) =>
