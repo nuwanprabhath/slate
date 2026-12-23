@@ -171,10 +171,14 @@ same way for that one branch's guard changes.
    its run with `node tools/guards/quality-cadence.mjs done <skill>`. Nightly triage: read each scheduled
    nightly that failed since the last triage, replay its seed, fix what it found, then `done nightly-triage`.
    The pre-push hook refuses the tag until nothing is owed and CI has passed on the tagged commit.
-3. The maintainer tags `vX.Y.Z` and pushes the tag. `.github/workflows/release.yml` checks the tag
-   against both versions, runs the tests, builds macOS arm64 and Linux x64 and publishes the
-   GitHub release with `latest-mac.yml` and `latest-linux.yml`, which the in-app updater reads
-   (`packages/desktop/src/main/update/`). Never tag or push yourself.
+3. The maintainer runs `node scripts/release.mjs` in the main checkout, from a terminal (`--dry-run` first: it checks
+   every precondition and pushes nothing). It pushes the commit to `release/<version>`, where CI runs every check and
+   builds macOS arm64 and Linux x64 at the same time. Once that is green it asks for the version to be typed, then
+   pushes main and the tag together. `.github/workflows/release.yml` builds nothing: it finds that run, checks each
+   file against the hashes the run sealed, signs, and publishes the GitHub release with `latest-mac.yml` and
+   `latest-linux.yml`, which the in-app updater reads (`packages/desktop/src/main/update/`). A failed candidate
+   leaves main, the tag and the version unused. How and why: `docs/release/fast-release/README.md`. Never tag or push
+   main yourself; a push to `ci/<name>` runs the checks alone on a work branch.
 4. Once the release workflow has published the release, clear what shipped:
    `git worktree remove` each worktree whose branch is merged into main, `git worktree prune`
    (after unlocking an entry whose folder is gone), and `git branch -d` the merged branches. The
