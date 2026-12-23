@@ -1,8 +1,9 @@
 name: Nightly
 
 # Audit §6.1 layers that are too slow for every push (C11): the fuzz soak, and the Linux memory evidence with its
-# scan report kept as an artefact. Also on release tags. release.yml does not wait for this workflow, so nothing
-# blocks a release automatically: a red run on a tag is for the maintainer to act on (audit §6.1 asks for a block).
+# scan report kept as an artefact; and the native module on every target. Also on release tags. release.yml does not
+# wait for this workflow, so nothing blocks a release automatically: a red run on a tag is for the maintainer to act on
+# (audit §6.1 asks for a block).
 on:
   schedule:
     - cron: '17 3 * * *'
@@ -18,6 +19,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # @slate/native from the pinned tarballs with its whole check suite (native.yml), per target. darwin-x64 runs only
+  # here: no release ships it, and its Intel runner was the slowest job of every push. A failed scheduled run is owed
+  # a triage before the next release (docs/quality-cadence.json). On main the two released targets are kept for CI's
+  # test jobs, which restore them instead of building; nothing else writes that cache, and no package reads it. Not on a
+  # tag: its release candidate has just built and checked both released targets.
+  native:
+    name: Native module
+    if: github.event_name != 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, runner: ubuntu-24.04, keep: true }
+          - { target: darwin-arm64, runner: macos-15, keep: true }
+          - { target: darwin-x64, runner: macos-15-intel, keep: false }
+    uses: ./.github/workflows/native.yml
+    with:
+      target: ${{ matrix.target }}
+      runner: ${{ matrix.runner }}
+      save-cache: ${{ matrix.keep }}
+
   fuzz-soak:
     # Two jobs, not two steps: the first run put every harness in one job and it was cancelled at its cap
     # with the main-process half never started. Bounded workers because the files are memory-hungry at this
@@ -34,7 +56,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -95,7 +117,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -139,7 +161,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -160,7 +182,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm

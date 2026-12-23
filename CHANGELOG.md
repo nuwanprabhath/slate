@@ -6,6 +6,10 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-23
+
+A redrawn Folio and a pass over every part of the interface, OneNote links and Re-arrange put right, and Dependabot's updates (#28, #30, #31).
+
 ### Security
 
 - css-what 8.1.0 (Dependabot #30), which fixes three medium advisories (GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4,
@@ -34,6 +38,10 @@ All notable changes to Slate are recorded here. The format follows
 - Dependencies, each at least a week old (Dependabot #31): Electron 45.7.0, loro-crdt 1.20.0, Tiptap 3.35.2,
   Vite 8.4.2, Playwright 1.66.0 and the bundled Inter and Source Serif fonts. Notes written with loro-crdt 1.20.0 and
   with 0.9.3's 1.19.1 were checked to read and merge both ways, so devices can update one at a time.
+
+- A release is checked and built once, on GitHub, before its tag exists: the commit goes to `release/<version>`, where
+  every check runs beside the packaging, and the release workflow only signs and publishes files whose hashes that run
+  sealed. A failed attempt no longer uses up a version. `node scripts/release.mjs` drives it.
 
 ### Fixed
 

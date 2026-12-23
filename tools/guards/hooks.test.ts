@@ -38,15 +38,27 @@ describe('git hooks and CI', () => {
   })
 
   it('CI has a lint job running npm run lint and npm run guards', () => {
-    // Review F4: the jobs live in the reusable verify.yml, which ci.yml and release.yml both call, so a tag
-    // runs the same gate as a push.
+    // Review F4: the jobs live in the reusable verify.yml. ci.yml calls it for every push, release candidates
+    // included; release.yml publishes only what such a run passed (releaseConfig.test.ts).
     const verify = read('.github/workflows/verify.yml')
     expect(verify).toMatch(/^ {2}lint:/m)
     expect(verify).toContain('npm run lint')
     expect(verify).toContain('npm run guards')
     expect(verify).toContain('node scripts/agents/check-guard-commits.mjs')
-    for (const caller of ['.github/workflows/ci.yml', '.github/workflows/release.yml'])
-      expect(read(caller), caller).toContain('uses: ./.github/workflows/verify.yml')
+    expect(read('.github/workflows/ci.yml')).toContain('uses: ./.github/workflows/verify.yml')
+  })
+
+  it('pre-push leaves typecheck and the tests to CI only for release/** and ci/**, or a commit CI passed', () => {
+    const hook = read('.githooks/pre-push')
+    expect(hook).toMatch(/case "\$ref" in '' \| refs\/heads\/release\/\* \| refs\/heads\/ci\/\*\) continue ;; esac/)
+    expect(hook).toMatch(/release-ci-gate\.mjs" "\$\(git rev-parse "\$sha\^\{commit\}"\)" >\/dev\/null 2>&1 \|\| local_checks=1/)
+    expect(hook).toMatch(/if \[ "\$local_checks" = 1 \]; then\n {2}npm run typecheck && npm test \|\| exit 1\nfi/)
+    const ci = read('.github/workflows/ci.yml')
+    expect(ci).toContain("branches: [main, 'release/**', 'ci/**']")
+  })
+
+  it('pre-push refuses a tag whose commit has no release candidate run to publish', () => {
+    expect(read('.githooks/pre-push')).toMatch(/node "\$main\/scripts\/release-artifacts\.mjs" find "\$commit" "\$version" >\/dev\/null \|\| exit 1/)
   })
 })
 

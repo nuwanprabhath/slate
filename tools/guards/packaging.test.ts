@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { allowlist, read, ROOT } from './repo'
+import { allowlist, read, ROOT, walk } from './repo'
 
 /**
  * What the packaged app and its renderer are allowed to loosen. C8 tightens the CSP and C12 the
@@ -100,12 +100,12 @@ describe('the e2e build switch (__SLATE_E2E_BUILD__)', () => {
   // Review L-R2: vite's short flag too, and any script that reaches the e2e build by name.
   const E2E_BUILD = /(?:^|\s)(?:-m|--mode)(?:[ =]|$)|\bdist:e2e\b/
 
-  it('only the dist:e2e scripts build in e2e mode or name dist:e2e; the release workflow never does', () => {
+  it('only the dist:e2e scripts build in e2e mode or name dist:e2e; no workflow ever does', () => {
     const offenders = (scripts: Record<string, string>) => Object.entries(scripts).filter(([name, cmd]) => name !== 'dist:e2e' && E2E_BUILD.test(cmd)).map(([name]) => name)
     expect(offenders(desktop.scripts)).toEqual([])
     expect(offenders(root.scripts)).toEqual([])
     expect(desktop.scripts['dist:e2e']).toMatch(/electron-vite build --mode e2e /)
-    expect(read('.github/workflows/release.yml')).not.toMatch(E2E_BUILD)
+    for (const workflow of walk('.github/workflows', ['.yml'])) expect(read(workflow), workflow).not.toMatch(E2E_BUILD)
   })
 
   it('the e2e-build matcher sees each spelling (self-test)', () => {
