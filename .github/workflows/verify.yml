@@ -70,16 +70,39 @@ jobs:
   # One job in parts, side by side on machines of their own. Playwright's `parallel` project is split by --shard;
   # `perf` measures wall-clock time, so it shares its machine with nothing (playwright.config.ts), and `os-shared`
   # and the memory evidence follow it there.
+  # A merge waits only for the essentials: lint, test-linux without its perf part. Everything else runs for a release, on
+  # main after the merge, and for a change to what only it checks (scripts/ci/gate-scope.mjs). When this job fails, the
+  # jobs that need it are skipped and the run is red.
+  scope:
+    name: Essentials or the whole gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      whole: ${{ steps.scope.outputs.whole }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        env:
+          PACKAGING: ${{ inputs.package }}
+        run: node scripts/ci/gate-scope.mjs | tee -a "$GITHUB_OUTPUT"
+
   test-linux:
-    name: ${{ matrix.name }} (Ubuntu)
+    name: ${{ matrix.name || 'E2E perf, os-shared and memory evidence' }} (Ubuntu)
+    needs: scope
     strategy:
       fail-fast: false
       matrix:
+        part: [unit, e2e-1, e2e-2, e2e-3, perf]
+        exclude: ${{ fromJSON((inputs.package || needs.scope.outputs.whole == 'true') && '[]' || '[{"part":"perf"}]') }}
+        # None for perf: an include for an excluded part would bring it back.
         include:
           - { part: unit, name: Unit and main-process tests }
-          - { part: e2e-1, name: E2E 1 of 2, shard: 1/2 }
-          - { part: e2e-2, name: E2E 2 of 2, shard: 2/2 }
-          - { part: perf, name: 'E2E perf, os-shared and memory evidence' }
+          - { part: e2e-1, name: E2E 1 of 3, shard: 1/3 }
+          - { part: e2e-2, name: E2E 2 of 3, shard: 2/3 }
+          - { part: e2e-3, name: E2E 3 of 3, shard: 3/3 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -209,6 +232,8 @@ jobs:
 
   test-mac:
     name: Unit tests and the e2e smoke (macOS)
+    needs: scope
+    if: inputs.package || needs.scope.outputs.whole == 'true'
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -273,6 +298,8 @@ jobs:
   # darwin-x64, which no release ships, runs in nightly.yml.
   native-linux:
     name: Native module
+    needs: scope
+    if: inputs.package || needs.scope.outputs.whole == 'true'
     uses: ./.github/workflows/native.yml
     with:
       target: linux-x64
@@ -281,6 +308,8 @@ jobs:
 
   native-mac:
     name: Native module
+    needs: scope
+    if: inputs.package || needs.scope.outputs.whole == 'true'
     uses: ./.github/workflows/native.yml
     with:
       target: darwin-arm64
@@ -331,7 +360,9 @@ jobs:
   # with the ids no CI job can run in their own MANUAL table against the release-checklist step that covers each.
   evidence:
     name: Traced tests ran and passed
-    needs: [lint, test-linux, test-mac, native-linux, native-mac]
+    # Not for the essentials: the reports of the jobs they leave out are part of the evidence.
+    needs: [scope, lint, test-linux, test-mac, native-linux, native-mac]
+    if: inputs.package || needs.scope.outputs.whole == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -368,7 +399,7 @@ jobs:
   seal:
     name: Seal the packages
     if: inputs.package
-    needs: [lint, test-linux, test-mac, native-linux, native-mac, sbom, evidence]
+    needs: [scope, lint, test-linux, test-mac, native-linux, native-mac, sbom, evidence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
