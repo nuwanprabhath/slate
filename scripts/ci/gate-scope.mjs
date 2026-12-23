@@ -7,14 +7,26 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { realpathSync } from 'node:fs'
 
-/** What only the whole gate checks properly (the native module, encryption at rest, CI itself): a folder ends in `/`. */
+/** What only the whole gate checks properly (the native module, encryption at rest, keys left in memory, CI itself): a folder ends in `/`. */
 export const INPUTS = [
   '.github/workflows/',
   'package-lock.json', // Electron, node-gyp, node-addon-api
   'packages/desktop/package.json',
+  'packages/desktop/e2e/coredump.linux.ts',
+  'packages/desktop/e2e/memory.linux.ts',
+  'packages/desktop/e2e/memory.spec.ts',
+  'packages/desktop/e2e/memscan.mjs',
+  'packages/desktop/playwright.linux.config.ts',
   'packages/desktop/src/main/db/',
+  'packages/desktop/src/main/hardening.ts',
+  'packages/desktop/src/main/index.ts',
+  'packages/desktop/src/main/lock.ts',
+  'packages/desktop/src/main/memoryProbes.ts',
   'packages/desktop/src/main/native/',
+  'packages/desktop/src/main/secretStorage.ts',
   'packages/desktop/src/main/testSetup.ts',
+  'packages/desktop/src/main/vault/',
+  'packages/desktop/src/main/vaultIpc.ts',
   'packages/desktop/vitest.main.config.ts',
   'packages/native/',
   'scripts/build-one2html.mjs',
@@ -29,7 +41,7 @@ export function isWhole({ packaging, ref }, git) {
   if (packaging || ref === 'refs/heads/main') return true
   try {
     const head = git('rev-parse', 'HEAD')
-    const base = git('merge-base', 'origin/main', 'HEAD')
+    const base = git('merge-base', 'refs/remotes/origin/main', 'HEAD') // in full: a tag could be called origin/main
     if (base === '' || base === head) return true
     // --no-renames: a file moved out of a listed folder counts under its old name too.
     return needsWholeGate(git('diff', '--name-only', '--no-renames', '-z', base, head).split('\0').filter(Boolean))

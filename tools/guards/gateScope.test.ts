@@ -12,7 +12,7 @@ const gitWith = (files: string[], base = 'b') => (...args: string[]) => (args[0]
 describe('whether a CI run is the whole gate', () => {
   it('is for everything that decides the native build, and each path it lists exists', () => {
     for (const file of BUILD_INPUTS as string[]) expect(needsWholeGate([file.includes('.') ? file : `${file}/x`]), file).toBe(true)
-    for (const file of ['package-lock.json', '.github/workflows/verify.yml', 'packages/native/test/kat.c', 'packages/desktop/src/main/db/openDatabase.ts', 'packages/desktop/src/main/native/launch.ts']) expect(needsWholeGate(['README.md', file]), file).toBe(true)
+    for (const file of ['package-lock.json', '.github/workflows/verify.yml', 'packages/native/test/kat.c', 'packages/desktop/src/main/db/openDatabase.ts', 'packages/desktop/src/main/native/launch.ts', 'packages/desktop/src/main/vault/fipsProfile.ts', 'packages/desktop/src/main/lock.ts', 'packages/desktop/src/main/hardening.ts', 'packages/desktop/e2e/memory.linux.ts']) expect(needsWholeGate(['README.md', file]), file).toBe(true)
     for (const path of INPUTS as string[]) expect(exists(path), path).toBe(true)
   })
 
