@@ -37,7 +37,8 @@ describe('markdownToBlocks fuzz', () => {
     const cost = relativeCost(() => void markdownToBlocks(plain), { calibrationRuns: 6, calibrationWarmup: 1, meanOverBenign: 60, p99OverBenign: 100, meanCeilingMs: 2_000, absoluteCeilingMs: 5_000 })
     for (const input of hostile) cost.time(() => void markdownToBlocks(input))
     cost.check()
-  })
+    // The bound is relative to plain text, so the machine's load must not end the test before it is read.
+  }, 60_000)
 
   const textArb = fc.string({ unit: 'binary', maxLength: 8 })
   const messy = fc.array(fc.oneof(textArb, fc.constantFrom('\r', '\r\n', ' ', '​', '‌', '‍', '⁠', '﻿', '\n', 'a')), { maxLength: 6 }).map((p) => p.join(''))

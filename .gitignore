@@ -12,3 +12,4 @@ release/
 packages/desktop/resources/bin/
 .claude/worktrees/
 /ui-review/
+.vitest/
