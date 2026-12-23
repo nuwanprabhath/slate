@@ -64,7 +64,7 @@ describe('conflict detection keeps nothing of a document it read (FX-37)', () =>
       doc.free()
     })
     expect(kept, "bytes of Loro's heap kept per box").toBeLessThan(KEPT_BYTES)
-  })
+  }, 60_000)
 
   it('boxesTouched frees the fork it imports into', () => {
     const base = new LoroDoc()

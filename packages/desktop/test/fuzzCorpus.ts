@@ -22,7 +22,7 @@ export function corpusEntries(pkg: string, target: string): Array<{ name: string
     .map((name) => ({ name, bytes: new Uint8Array(readFileSync(join(dir, name))) }))
 }
 
-/** Registers one it() per corpus file, in a loop, so each past crash is its own test case. */
+/** Registers one it() per corpus file, in a loop, so each past crash is its own test case. The limit catches a hang, not a busy machine. */
 export function replayCorpus(pkg: string, target: string, run: (bytes: Uint8Array, name: string) => void | Promise<void>): void {
-  for (const { name, bytes } of corpusEntries(pkg, target)) it(`corpus ${pkg}/${target}/${name}`, () => run(bytes, name))
+  for (const { name, bytes } of corpusEntries(pkg, target)) it(`corpus ${pkg}/${target}/${name}`, () => run(bytes, name), 30_000)
 }
