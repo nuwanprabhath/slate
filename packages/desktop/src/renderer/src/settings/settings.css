@@ -29,7 +29,7 @@
 :is(.settings-body, .first-run) :where(input[type='checkbox']) { width: 28px; height: 16px; margin: 1px 0 0; border: none; border-radius: 8px; background: color-mix(in srgb, var(--text) 45%, var(--popover)); place-content: center start; }
 :is(.settings-body, .first-run) :where(input[type='checkbox'])::before { content: ''; width: 12px; height: 12px; margin: 0 2px; border: none; border-radius: 50%; background: var(--popover); transform: none; transition: transform 120ms ease-out; }
 :is(.settings-body, .first-run) :where(input[type='checkbox']):checked { background: var(--accent); }
-:is(.settings-body, .first-run) :where(input[type='checkbox']):checked::before { width: 12px; height: 12px; margin: 0 2px; background: var(--accent-contrast); transform: translateX(12px); }
+:is(.settings-body, .first-run) :where(input[type='checkbox']):checked::before { width: 12px; height: 12px; margin: 0 2px; border: none; background: var(--accent-contrast); transform: translateX(12px); }
 /* The Sync section reuses the old overlay's form; inside the dialog it drops its own box. */
 .settings-pane .sync-settings { width: auto; max-height: none; padding: 0; background: none; border: none; overflow: visible; }
 

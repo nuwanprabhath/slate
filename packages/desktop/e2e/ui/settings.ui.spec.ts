@@ -24,6 +24,27 @@ test('UI: every Settings section', async ({ app, page }) => {
   }
 })
 
+test('UI: a switch keeps the same gap round its knob, on and off', async ({ page }) => {
+  await expect(page.getByTestId('canvas')).toBeVisible()
+  await page.keyboard.press(`${MOD}+,`)
+  await page.getByTestId('settings-nav-autocorrect').click()
+  const switches = page.getByTestId('settings-body').locator('input[type="checkbox"]')
+  await expect(switches.first()).toBeVisible()
+  // The knob is a pseudo-element, which has no box to ask for: its size, margin, border and travel give its edges.
+  const gaps = await switches.evaluateAll((els) =>
+    (els as HTMLInputElement[]).map((el) => {
+      const knob = getComputedStyle(el, '::before')
+      const px = (v: string) => Number.parseFloat(v) || 0
+      const width = px(knob.width) + (knob.boxSizing === 'border-box' ? 0 : px(knob.borderLeftWidth) + px(knob.borderRightWidth))
+      const travel = new DOMMatrix(knob.transform === 'none' ? '' : knob.transform).m41
+      const left = px(knob.marginLeft) + travel
+      return { on: el.checked, left, right: el.clientWidth - left - width, border: px(knob.borderRightWidth) }
+    }),
+  )
+  expect(new Set(gaps.map((g) => g.on)).size, 'one switch on and one off').toBe(2)
+  for (const g of gaps) expect(g).toEqual({ on: g.on, left: g.on ? 14 : 2, right: g.on ? 2 : 14, border: 0 })
+})
+
 const SSH_GIT = { syncProvider: 'git', git: { remoteUrl: 'git@github.com:someone-with-a-long-name/my-slate-notes-repository.git', branch: 'main', auth: 'system' } } as const
 const CLASSICAL: TransportObservation = { remote: 'git-ssh:github.com', transport: 'ssh', kex: 'ecdh-sha2-nistp256', pq: 'classical', source: 'probe', at: 1 }
 
