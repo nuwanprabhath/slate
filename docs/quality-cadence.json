@@ -7,8 +7,8 @@
         "days": 14
       },
       "last": {
-        "commit": "19f32782eee4302fab354f153fc3d591d08b78ad",
-        "at": "2026-12-09T10:06:09.396Z"
+        "commit": "f420b5647d9197c54942f0cc1496a759c0cf9d6d",
+        "at": "2026-12-23T12:46:22.011Z"
       }
     },
     "correct": {
@@ -17,8 +17,8 @@
         "days": 14
       },
       "last": {
-        "commit": "8201eb94693856939298360e9e4a5f95c8dd0cf2",
-        "at": "2026-12-03T12:09:50.910Z"
+        "commit": "f420b5647d9197c54942f0cc1496a759c0cf9d6d",
+        "at": "2026-12-23T12:46:22.098Z"
       }
     },
     "architecture-drift": {
@@ -46,8 +46,8 @@
         "pathsFile": "tools/guards/security-paths.txt"
       },
       "last": {
-        "commit": "4850f587631e4e0539c1fcaaedbffb956cba1c83",
-        "at": "2026-12-09T12:24:40.863Z"
+        "commit": "f420b5647d9197c54942f0cc1496a759c0cf9d6d",
+        "at": "2026-12-23T12:46:22.177Z"
       }
     },
     "blast-radius": {
@@ -64,8 +64,8 @@
         ]
       },
       "last": {
-        "commit": "19f32782eee4302fab354f153fc3d591d08b78ad",
-        "at": "2026-12-09T10:06:09.226Z"
+        "commit": "f420b5647d9197c54942f0cc1496a759c0cf9d6d",
+        "at": "2026-12-23T12:46:22.260Z"
       }
     },
     "ui-review": {
@@ -75,8 +75,8 @@
         ]
       },
       "last": {
-        "commit": "19f32782eee4302fab354f153fc3d591d08b78ad",
-        "at": "2026-12-09T10:06:09.321Z"
+        "commit": "f420b5647d9197c54942f0cc1496a759c0cf9d6d",
+        "at": "2026-12-23T12:46:22.345Z"
       }
     },
     "nightly-triage": {
@@ -84,8 +84,8 @@
         "nightly": true
       },
       "last": {
-        "commit": "ca4abf349390a13156c5be4f4b02e3fbd7a2f18b",
-        "at": "2026-12-09T22:37:50.354Z"
+        "commit": "f420b5647d9197c54942f0cc1496a759c0cf9d6d",
+        "at": "2026-12-23T12:46:22.427Z"
       }
     }
   }
