@@ -1,0 +1,192 @@
+name: Release
+
+# Signs and publishes what CI built, whenever a v* tag is pushed. It builds and tests nothing: ci.yml ran every check
+# on release/<version> and built the packages beside them (scripts/release.mjs drives it). Unless such a run passed on
+# exactly the tagged commit, and every file is byte for byte what that run's jobs reported, nothing is signed.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The cheap checks: the tag names the committed version, the tagged commit is on main, and CI passed on it. Review
+  # F4: a tag on a side branch or a rewritten commit never passed main's protected, CI-gated history, so it must not
+  # be releasable.
+  gate:
+    name: Gate the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run-id: ${{ steps.find.outputs.run-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # merge-base needs main's history, which a tag checkout does not bring on its own.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Tagged commit is an ancestor of origin/main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not an ancestor of origin/main: a tag is releasable only on main's history"
+            exit 1
+          fi
+      - name: Tag matches package.json
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          root="$(node -p "require('./package.json').version")"
+          desktop="$(node -p "require('./packages/desktop/package.json').version")"
+          if [ "$tag" != "$root" ] || [ "$tag" != "$desktop" ]; then
+            echo "::error::tag v$tag does not match package.json ($root) and packages/desktop/package.json ($desktop)"
+            exit 1
+          fi
+      # A run of ci.yml, started by a push of exactly this commit to release/<version> in this repository, with
+      # every job green. A pull request's run, whose code anyone can propose, never counts.
+      - name: Find the CI run that passed on this commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-artifacts.mjs find "$GITHUB_SHA" "${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Publish the GitHub release
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The signing key is a secret of the `release` environment, which only `v*` tags can deploy to.
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      # D-1: package signing is off until the maintainer adds the secret.
+      HAS_LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY != '' }}
+    steps:
+      # Only checked-in scripts run here, under plain node, and only pinned actions: no npm or npx
+      # in the job that holds the signing key.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Node 24 (OpenSSL 3.5) here only: the signer makes ML-DSA-65, ML-DSA-87 and SLH-DSA-SHA2-256s signatures,
+      # which Node 22 cannot (SLH-DSA in node:crypto since Node 24.8).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # Each artefact by its exact name, from the run the gate found. The SBOM job ran third-party code, so its
+      # artefact lands apart and only the one SBOM file is copied across.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux-x64
+          run-id: ${{ needs.gate.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-darwin-arm64
+          run-id: ${{ needs.gate.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          run-id: ${{ needs.gate.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: sbom-artifact
+      # Review F9: the evidence job wrote it from that run's own test reports, so the release carries proof that
+      # each traced test id passed on this commit (and which ids a person had to run instead).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: traceability-evidence
+          run-id: ${{ needs.gate.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: evidence-artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-manifest
+          run-id: ${{ needs.gate.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: manifest-artifact
+      - name: Both update feeds are present
+        run: test -f dist/latest-mac.yml && test -f dist/latest-linux.yml
+      - name: Copy the SBOM, and nothing else, from the SBOM job
+        run: cp sbom-artifact/slate-sbom.cdx.json dist/slate-sbom.cdx.json
+      - name: Copy the traceability evidence, and check it is this tag's commit
+        run: |
+          cp evidence-artifact/traceability-evidence.json dist/traceability-evidence.json
+          node -e "const e = require('./dist/traceability-evidence.json'); if (e.commit !== process.env.GITHUB_SHA) { console.error('::error::traceability-evidence.json is for ' + e.commit + ', not ' + process.env.GITHUB_SHA); process.exit(1) }"
+      # Any job of that run could have replaced an artefact; only the job that built a file could report its hash.
+      - name: Every file is what that run's jobs built, and nothing else is there
+        env:
+          RUN_ID: ${{ needs.gate.outputs.run-id }}
+        run: node scripts/release-artifacts.mjs check dist manifest-artifact/release-manifest.json "$GITHUB_SHA" "${GITHUB_REF_NAME#v}" "$RUN_ID"
+      # D-1: detached OpenPGP signatures for the Linux packages, once LINUX_SIGNING_KEY exists.
+      - name: Sign the Linux packages
+        if: env.HAS_LINUX_SIGNING_KEY == 'true'
+        env:
+          LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+        run: |
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          printf '%s' "$LINUX_SIGNING_KEY" | gpg --batch --import
+          for f in dist/*.deb dist/*.AppImage; do
+            gpg --batch --yes --armor --detach-sign --output "$f.asc" "$f"
+          done
+          rm -rf "$GNUPGHOME"
+      # D-13: every component signs in node:crypto here, never through an OpenSSL command (SLATE_OPENSSL stays unset).
+      - name: The signing runtime has OpenSSL 3.5 or later and signs ML-DSA-65, ML-DSA-87 and SLH-DSA-SHA2-256s with a context
+        run: |
+          node -p "process.versions.node + ' OpenSSL ' + process.versions.openssl"
+          node -e "const [a, b] = process.versions.openssl.split('.').map(Number); if (a < 3 || (a === 3 && b < 5)) { console.error('OpenSSL ' + process.versions.openssl + ' < 3.5: cannot sign ML-DSA or SLH-DSA'); process.exit(1) }"
+          node -e "const c = require('node:crypto'); const ctx = Buffer.from('slate-update'); const m = Buffer.from('probe'); for (const t of ['ml-dsa-65', 'ml-dsa-87', 'slh-dsa-sha2-256s']) { const k = c.generateKeyPairSync(t); const s = c.sign(null, m, { key: k.privateKey, context: ctx }); if (!c.verify(null, m, { key: k.publicKey, context: ctx }, s) || c.verify(null, m, { key: k.publicKey, context: Buffer.from('other') }, s)) { console.error(t + ': no context-bound signing in Node ' + process.versions.node); process.exit(1) } }"
+      # Offline signatures the app checks before it offers, downloads or installs an update
+      # (packages/desktop/src/main/update/signature.ts): <file>.sig (Ed25519, clients up to 0.3.x),
+      # <file>.pq.sig (ml-dsa-65+ed25519, clients from 0.4.0 that pin the v2 key) and <file>.pq3.sig
+      # (ml-dsa-87+slh-dsa-sha2-256s+ed25519, D-13, every later client). Fails the release when any secret is
+      # missing or the runtime cannot sign each algorithm; dist/*.sig below uploads all three.
+      - name: Sign the update feeds and artefacts
+        env:
+          SLATE_UPDATE_SIGNING_KEY: ${{ secrets.SLATE_UPDATE_SIGNING_KEY }}
+          SLATE_UPDATE_SIGNING_KEY_MLDSA: ${{ secrets.SLATE_UPDATE_SIGNING_KEY_MLDSA }}
+          SLATE_UPDATE_SIGNING_KEY_MLDSA87: ${{ secrets.SLATE_UPDATE_SIGNING_KEY_MLDSA87 }}
+          SLATE_UPDATE_SIGNING_KEY_SLHDSA: ${{ secrets.SLATE_UPDATE_SIGNING_KEY_SLHDSA }}
+        run: node scripts/sign-update.mjs dist
+      - name: Every feed and artefact has all three signatures
+        run: |
+          for f in dist/*; do
+            case "$f" in *.sig) continue ;; esac
+            [ -f "$f" ] || continue
+            if ! { test -f "$f.sig" && test -f "$f.pq.sig" && test -f "$f.pq3.sig"; }; then echo "::error::$f lacks one of .sig, .pq.sig, .pq3.sig"; exit 1; fi
+          done
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          name: Slate ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.blockmap
+            dist/*.AppImage
+            dist/*.deb
+            dist/latest-mac.yml
+            dist/latest-linux.yml
+            dist/*.sig
+            dist/slate-sbom.cdx.json
+            dist/traceability-evidence.json
+      - name: Attach the Linux package signatures
+        if: hashFiles('dist/*.asc') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/*.asc --repo "$GITHUB_REPOSITORY"

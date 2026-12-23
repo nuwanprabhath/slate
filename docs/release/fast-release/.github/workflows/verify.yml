@@ -1,0 +1,387 @@
+name: Verify
+
+# The whole gate, in one place. Called by ci.yml for a pull request, a push to main or ci/**, and a release
+# candidate (release/<version>), which also gets its packages here. release.yml repeats nothing: it publishes what a
+# green candidate run on exactly the tagged commit built (review F4: v0.6.7 was published from a commit whose Ubuntu
+# e2e job had failed).
+on:
+  workflow_call:
+    inputs:
+      package:
+        description: Build the release packages and seal them (a release/<version> push).
+        type: boolean
+        default: false
+    secrets:
+      MAC_CSC_LINK:
+        required: false
+      MAC_CSC_KEY_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_APP_SPECIFIC_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint and guards (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The ratchet compares the exception lists with main, so it needs main's history.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      # Also installs tools/lint (postinstall).
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run guards
+        env:
+          SLATE_BASE_REF: origin/main
+          # Review F9: the machine-readable results the evidence job checks the trace matrix against.
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-guards.json
+      # Audit C11 criterion 2: every finding has a test and the committed matrix matches the test titles.
+      - name: Traceability (docs/compliance/traceability.yaml)
+        run: node scripts/traceability.mjs --check
+      # The backstop for what the guard-edits hook cannot see in a shell command.
+      - name: Guard files change only in Guardrail-Change commits
+        run: node scripts/agents/check-guard-commits.mjs
+        env:
+          SLATE_BASE_REF: origin/main
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-reports-lint
+          # A job that failed before its runner wrote anything has nothing to upload; the evidence job
+          # then fails on the ids whose report is missing, which is the message worth reading.
+          if-no-files-found: ignore
+          path: test-reports/
+
+  # One job in parts, side by side on machines of their own. Playwright's `parallel` project is split by --shard;
+  # `perf` measures wall-clock time, so it shares its machine with nothing (playwright.config.ts), and `os-shared`
+  # and the memory evidence follow it there.
+  test-linux:
+    name: ${{ matrix.name }} (Ubuntu)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: unit, name: Unit and main-process tests }
+          - { part: e2e-1, name: E2E 1 of 2, shard: 1/2 }
+          - { part: e2e-2, name: E2E 2 of 2, shard: 2/2 }
+          - { part: perf, name: 'E2E perf, os-shared and memory evidence' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Electron's system libraries and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libgtk-3-0t64 libgbm1 libasound2t64 libxss1 libxshmfence1
+      - run: npm ci
+      # Ubuntu 24.04 blocks the unprivileged user namespaces Chromium's sandbox prefers. Keep that block, as on a
+      # user's machine, and make chrome-sandbox setuid root as the .deb's after-install does: Chromium then
+      # runs the setuid sandbox, whose renderers are non-dumpable (T-ZERO-06 asserts both).
+      - name: Electron's setuid sandbox, as the .deb installs it
+        # npm ci does not fetch Electron's binary on this runner (it downloads on first launch), so chrome-sandbox
+        # does not exist yet: fetch it first.
+        run: |
+          node node_modules/electron/install.js
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+      # Audit C3: the notes database is SQLCipher inside @slate/native, so the main-process tests and e2e need the
+      # addon, and the fips-140-3 profile tests (C5, C9 R-3) the FIPS provider. The nightly on main builds and
+      # checks both and keeps them for these jobs. The native job builds the ones that ship afresh.
+      - id: key
+        run: node scripts/ci/native-cache-key.mjs >> "$GITHUB_OUTPUT"
+      - id: native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: |
+            packages/native/.build/openssl
+            packages/native/.build/sqlcipher
+            packages/native/.build/pin
+            packages/native/prebuilds
+            packages/native/fips
+            packages/native/fips-digest.json
+            packages/desktop/resources/bin
+      # Pinned tarballs, --update-pin as in native.yml's checks.
+      - name: Build one2html and @slate/native (nothing kept for these sources yet)
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          npm run build:one2html
+          npm run -w @slate/native build:openssl -- --update-pin
+          npm run -w @slate/native build:sqlcipher
+          npm run -w @slate/native build:addon
+
+      - if: matrix.part == 'unit'
+        run: npm test
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-unit-linux.json
+      - if: matrix.part == 'unit'
+        run: npm run test:main
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-main-linux.json
+
+      # -w, not the root's e2e script: that one is npm in npm, and the inner npm would swallow the flags.
+      - name: E2E, one shard of the parallel project (virtual display)
+        if: matrix.shard
+        run: xvfb-run --auto-servernum npm run e2e -w @slate/desktop -- --project=parallel --shard=${{ matrix.shard }}
+        env:
+          # Review F9: a name of its own for each part, because the evidence job puts every report in one folder.
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-${{ matrix.part }}.json
+          # xvfb is a virtual display nobody sees, so the window can be shown there (see src/main/index.ts).
+          SLATE_E2E_SHOW: 1
+
+      - name: E2E perf, alone on this machine (virtual display)
+        id: perf
+        if: matrix.part == 'perf'
+        run: xvfb-run --auto-servernum npm run e2e -w @slate/desktop -- --project=perf --output=test-results/perf
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-perf.json
+          # A shared runner with no GPU: perf.spec.ts scales its budgets by this (see the spec).
+          SLATE_PERF_FACTOR: 1.5
+          # perf-diagnose.spec.ts prints where typing time goes on this runner.
+          SLATE_PERF_TRACE: 1
+          SLATE_E2E_SHOW: 1
+      - name: E2E os-shared (virtual display)
+        if: matrix.part == 'perf' && (success() || steps.perf.conclusion == 'failure')
+        run: xvfb-run --auto-servernum npm run e2e -w @slate/desktop -- --project=os-shared --output=test-results/os-shared
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-os-shared.json
+          SLATE_E2E_SHOW: 1
+      # Audit §6.3 T-ZERO-04 and T-ZERO-06 (C7). The suites above already ran with the app non-dumpable
+      # (Z-9), so Chromium's children start that way. Here: after a lock no key or password is left in the
+      # main process (memscan reads /proc/<pid>/mem through passwordless sudo; the app runs as this user),
+      # and a crash leaves no core file although the shell allows one.
+      - name: Memory evidence (T-ZERO-04, T-ZERO-06)
+        if: matrix.part == 'perf'
+        working-directory: packages/desktop
+        run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/slate-core.%p
+          ulimit -c unlimited
+          xvfb-run --auto-servernum npx playwright test --config playwright.linux.config.ts --output=test-results/memory
+          test -z "$(ls /tmp/slate-core.* 2>/dev/null)"
+        env:
+          SLATE_E2E_SHOW: 1
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-linux.json
+
+      # Playwright hides the app's own output, so a launch that hangs shows only timeouts. Start it
+      # once by hand and print what Electron and the main process said.
+      - name: App startup log
+        if: failure() && matrix.part != 'unit'
+        working-directory: packages/desktop
+        run: |
+          SLATE_E2E=1 SLATE_USER_DATA="$(mktemp -d)" ELECTRON_ENABLE_LOGGING=1 \
+            timeout 25 xvfb-run --auto-servernum npx electron out/main/index.js 2>&1 | tail -100 || true
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-results-${{ matrix.part }}
+          path: packages/desktop/test-results/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-reports-linux-${{ matrix.part }}
+          if-no-files-found: ignore
+          path: test-reports/
+
+  test-mac:
+    name: Unit tests and the e2e smoke (macOS)
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # As in test-linux.
+      - id: key
+        run: node scripts/ci/native-cache-key.mjs >> "$GITHUB_OUTPUT"
+      - id: native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: |
+            packages/native/.build/openssl
+            packages/native/.build/sqlcipher
+            packages/native/.build/pin
+            packages/native/prebuilds
+            packages/native/fips
+            packages/native/fips-digest.json
+            packages/desktop/resources/bin
+      - name: Build one2html and @slate/native (nothing kept for these sources yet)
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          npm run build:one2html
+          npm run -w @slate/native build:openssl -- --update-pin
+          npm run -w @slate/native build:sqlcipher
+          npm run -w @slate/native build:addon
+      - run: npm test
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-unit-mac.json
+      # Audit §6.1: the main-process layer runs on darwin-arm64 as well as linux-x64.
+      - run: npm run test:main
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-main-mac.json
+      # D6: macOS is a release target, so a smoke of the one path that proves the app starts, opens a vault and
+      # quits there: lock, unlock, type, quit. quit-clean is in it because the Electron crash reports it reads are
+      # Mac-wide, so only a macOS runner can check them.
+      - name: E2E smoke (lock, unlock, type, quit)
+        run: npm run e2e -- lock.spec.ts click-to-type.spec.ts quit-clean.spec.ts
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-smoke-mac.json
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-smoke-results-mac
+          path: packages/desktop/test-results/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-reports-mac
+          if-no-files-found: ignore
+          path: test-reports/
+
+  # Audit C2: @slate/native per released target; the packages of a release candidate are built in the same jobs.
+  # darwin-x64, which no release ships, runs in nightly.yml.
+  native-linux:
+    name: Native module
+    uses: ./.github/workflows/native.yml
+    with:
+      target: linux-x64
+      runner: ubuntu-24.04
+      package: ${{ inputs.package }}
+
+  native-mac:
+    name: Native module
+    uses: ./.github/workflows/native.yml
+    with:
+      target: darwin-arm64
+      runner: macos-15
+      package: ${{ inputs.package }}
+    secrets:
+      MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  # Its own job, with no secrets: npx fetches cyclonedx-npm's dependency tree, and none of that code may share a
+  # runner with a signing key or a package (releaseConfig.test.ts checks it).
+  sbom:
+    name: Software bill of materials (CycloneDX)
+    if: inputs.package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      files: ${{ steps.hash.outputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # FPT_LIB_EXT.1 / SR-4(4): every npm package with its version and SHA-512 from package-lock.json;
+      # the native components join through scripts/sbom-add-native.mjs once the native build lists them.
+      - run: |
+          mkdir -p sbom
+          npx --yes @cyclonedx/cyclonedx-npm@6.0.1 --package-lock-only --output-format JSON --output-file sbom/slate-sbom.cdx.json
+          node scripts/sbom-add-native.mjs sbom/slate-sbom.cdx.json
+      - id: hash
+        run: node scripts/release-artifacts.mjs hash sbom slate-sbom.cdx.json >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          if-no-files-found: error
+          retention-days: 14
+          path: sbom/slate-sbom.cdx.json
+
+  # Review F9: the trace matrix only matched finding ids to test titles, so a test that was skipped, or that no
+  # job ran, still looked traced. This job reads the reports every job above wrote and fails unless each traced
+  # id has a PASSING result on this commit. Its output is the release's evidence file: commit, job, id, status,
+  # with the ids no CI job can run in their own MANUAL table against the release-checklist step that covers each.
+  evidence:
+    name: Traced tests ran and passed
+    needs: [lint, test-linux, test-mac, native-linux, native-mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      files: ${{ steps.hash.outputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      # The check parses the suite's test titles as well as the reports, so it needs the lint toolchain's
+      # TypeScript parser (tools/lint, installed by postinstall).
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-reports-*
+          path: test-reports
+          merge-multiple: true
+      - name: Every traced test id passed in this run
+        run: node scripts/traceability.mjs --verify-run test-reports/*.json --out traceability-evidence.json
+      - id: hash
+        run: node scripts/release-artifacts.mjs hash . traceability-evidence.json >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: traceability-evidence
+          if-no-files-found: error
+          path: traceability-evidence.json
+
+  # The last job of a candidate: it starts only when every other one passed. It writes down what each packaging job
+  # said it built, from job outputs, which no other job can set. Any job of the run could add or replace an
+  # artefact, so release.yml signs only files with these hashes. No npm here: the manifest is what the signer trusts.
+  seal:
+    name: Seal the packages
+    if: inputs.package
+    needs: [lint, test-linux, test-mac, native-linux, native-mac, sbom, evidence]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/release-artifacts.mjs manifest release-manifest.json
+        env:
+          FILES_LINUX_X64: ${{ needs.native-linux.outputs.files }}
+          FILES_DARWIN_ARM64: ${{ needs.native-mac.outputs.files }}
+          FILES_SBOM: ${{ needs.sbom.outputs.files }}
+          FILES_EVIDENCE: ${{ needs.evidence.outputs.files }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-manifest
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+          path: release-manifest.json
