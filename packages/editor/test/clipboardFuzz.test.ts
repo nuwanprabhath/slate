@@ -103,7 +103,14 @@ const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
 // serialisation algorithm special-cases only the HTML-namespace template, so a real DOM serialises it normally.
 // Excluded here only because the test environment cannot serialise it; F3f's Chromium run covers it.
 const foreignTemplate = (h: string): boolean => /<(svg|math)\b[\s\S]*<template/i.test(h)
-const pasteHtml = hostileHtml.filter((h) => !foreignTemplate(h))
+
+// FX-57 (not a Slate defect): happy-dom ends a comment at `--!>` but writes it back with `-->`, and it reads `</-->`
+// as an end tag, never as the end of a comment (html-parser/HTMLParser.js, MARKUP_REGEXP group 2). So a comment whose
+// text ends in `</` runs on when its own output is parsed again, up to the `-->` inside a later `<!-->`, and a picture
+// that was only comment text becomes an element nothing vetted. The HTML standard ends a comment at `-->` whatever
+// comes before it. Excluded here for the test DOM's sake; e2e/copy-images.spec.ts pastes nightly 96's input in Chromium.
+const runOnComment = (h: string): boolean => /<!--[\s\S]*<\/--!>/.test(h)
+const pasteHtml = hostileHtml.filter((h) => !foreignTemplate(h) && !runOnComment(h))
 describe('T-F3B clipboard corpus', () => {
   replayCorpus('editor', 'paste-html', (bytes) => {
     const cleaned = cleanPastedHtml(text(bytes))
@@ -172,7 +179,8 @@ const imagesHtml = fc
   .map((parts) => parts.join(''))
   // FX-F3B-3 again: joining puts one part's <svg in front of another's <template, which no part holds alone
   // (seed 1, path "2409" of T-F3B-05). The same happy-dom serialiser fault, so the same exclusion.
-  .filter((h) => !foreignTemplate(h))
+  // Joining also puts one part's `<!--` in front of another's `</--!>` (FX-57; seed 96, path "14561").
+  .filter((h) => !foreignTemplate(h) && !runOnComment(h))
 
 describe('T-F3B storeDataImages', () => {
   it('T-F3B-05: stores only the five picture types, leaves no data: src, never throws', async () => {
@@ -196,6 +204,13 @@ describe('T-F3B storeDataImages', () => {
 })
 
 describe('T-F3B fixed findings', () => {
+  // Fails when happy-dom learns to end the comment: drop runOnComment then, so the fuzzers cover the shape again.
+  it('FX-57: happy-dom still reads its own `</-->` as an end tag', () => {
+    const once = parse('<g><!--</--!><!--><img>-->')
+    expect(once.querySelectorAll('img')).toHaveLength(0)
+    expect(parse(once.body.innerHTML).querySelectorAll('img')).toHaveLength(1)
+  })
+
   // FX-48: a <template>'s content is a separate fragment, so querySelectorAll never enters it, while
   // innerHTML writes it back out. storeDataImages therefore left a data: src inside one, and the cleaner
   // vetted a tree the serialiser did not produce. A template renders nothing, so both now drop it.

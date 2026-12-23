@@ -1,8 +1,6 @@
 import type { ReactNode, SVGProps } from 'react'
 
-const ACCENT = 'var(--accent)'
-const GREY = 'var(--muted)'
-
+/** Every icon is drawn in the text colour alone; only the two colour buttons' bars carry a colour, because that is what they say. */
 function Icon({ children, ...rest }: { children: ReactNode } & SVGProps<SVGSVGElement>) {
   return (
     <svg
@@ -48,7 +46,7 @@ export function ClearFormattingIcon() {
   return (
     <Icon>
       <path d="M3 14 7.5 3 12 14M4.8 10h5.4" />
-      <path d="m12 17 4.5-4.5 2 2L14 19h-2l-1-1Z" fill="#e8738a" stroke="#c94f68" strokeWidth="1" />
+      <path d="m12 17 4.5-4.5 2 2L14 19h-2l-1-1Z" strokeWidth="1.2" />
     </Icon>
   )
 }
@@ -58,8 +56,8 @@ export function BulletListIcon() {
     <Icon>
       {[4, 10, 16].map((y) => (
         <g key={y}>
-          <rect x="2.5" y={y - 1.5} width="3" height="3" fill={ACCENT} stroke="none" />
-          <path d={`M8.5 ${y}H17.5`} stroke={GREY} />
+          <circle cx="4" cy={y} r="1.35" fill="currentColor" stroke="none" />
+          <path d={`M8.5 ${y}H17.5`} />
         </g>
       ))}
     </Icon>
@@ -69,13 +67,13 @@ export function BulletListIcon() {
 export function NumberedListIcon() {
   return (
     <Icon>
-      <g stroke={ACCENT} strokeWidth="1.2">
+      <g strokeWidth="1.2">
         <path d="M3 2.5 4 2v4" />
         <path d="M2.8 8.6a1.2 1.2 0 0 1 2.2.6c0 .9-2.2 1.8-2.2 2.8H5" />
         <path d="M2.8 14.2h2l-1 1.3a1.1 1.1 0 1 1-1.1 1.6" />
       </g>
       {[4, 10, 16].map((y) => (
-        <path key={y} d={`M8.5 ${y}H17.5`} stroke={GREY} />
+        <path key={y} d={`M8.5 ${y}H17.5`} />
       ))}
     </Icon>
   )
@@ -84,19 +82,70 @@ export function NumberedListIcon() {
 /** A 3×3 grid whose header row is filled, as OneNote's Insert Table. */
 export function TableIcon() {
   return (
-    <Icon strokeWidth="1.2">
-      <rect x="2.5" y="3.5" width="15" height="4" fill="currentColor" />
-      <rect x="2.5" y="3.5" width="15" height="13" rx="0.5" />
-      <path d="M2.5 12h15M7.5 7.5v9M12.5 7.5v9" />
+    <Icon strokeWidth="1.4">
+      <rect x="2.5" y="3.5" width="15" height="13" rx="2" />
+      <path d="M2.5 8h15M2.5 12.25h15M10 8v8.5" />
     </Icon>
   )
 }
 
-export function ChevronIcon() {
+/** Down for an open or openable menu, right for something folded. */
+export function ChevronIcon({ direction = 'down' }: { direction?: 'down' | 'right' }) {
   return (
     <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m1.5 3 2.5 2.5L6.5 3" />
+      <path d={direction === 'down' ? 'm1.5 3 2.5 2.5L6.5 3' : 'm3 1.5 2.5 2.5L3 6.5'} />
     </svg>
+  )
+}
+
+/** A 16px icon for buttons that sit beside text (the library's footers, theme cards). */
+function SmallIcon({ children }: { children: ReactNode }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  )
+}
+
+export function PlusIcon() {
+  return (
+    <SmallIcon>
+      <path d="M8 3.5v9M3.5 8h9" />
+    </SmallIcon>
+  )
+}
+
+/** A folder with a plus: a new section group. */
+export function NewGroupIcon() {
+  return (
+    <SmallIcon>
+      <path d="M8 12.5H3.5A1.5 1.5 0 0 1 2 11V4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.5 1.8h4.9A1.5 1.5 0 0 1 14 6.3V8M12 9.8v4.4M9.8 12h4.4" />
+    </SmallIcon>
+  )
+}
+
+export function CloseIcon() {
+  return (
+    <SmallIcon>
+      <path d="m4 4 8 8M12 4l-8 8" />
+    </SmallIcon>
+  )
+}
+
+export function DuplicateIcon() {
+  return (
+    <SmallIcon>
+      <rect x="5.5" y="5.5" width="7.5" height="7.5" rx="1.5" />
+      <path d="M10.5 3H4.5A1.5 1.5 0 0 0 3 4.5v6" />
+    </SmallIcon>
+  )
+}
+
+export function RenameIcon() {
+  return (
+    <SmallIcon>
+      <path d="m3 13 .6-2.7 7-7a1.3 1.3 0 0 1 1.9 0l.2.2a1.3 1.3 0 0 1 0 1.9l-7 7Z" />
+    </SmallIcon>
   )
 }
 
@@ -125,8 +174,8 @@ export function TodoListIcon() {
     <Icon strokeWidth="1.2">
       {[4, 10, 16].map((y, i) => (
         <g key={y}>
-          <rect x="2" y={y - 2} width="4" height="4" rx="0.8" stroke={ACCENT} fill={i === 0 ? ACCENT : 'none'} />
-          <path d={`M8.5 ${y}H17.5`} stroke={GREY} strokeWidth="1.5" />
+          <rect x="2" y={y - 2} width="4" height="4" rx="1" fill={i === 0 ? 'currentColor' : 'none'} />
+          <path d={`M8.5 ${y}H17.5`} strokeWidth="1.5" />
         </g>
       ))}
     </Icon>
@@ -150,7 +199,6 @@ export function ScriptIcon({ position }: { position: 'sub' | 'super' }) {
       <path d="M3 6.5 10 14.5M10 6.5 3 14.5" />
       <path
         d={position === 'sub' ? 'M12.6 13.6a1.5 1.5 0 0 1 2.9.5c0 1.1-2.9 2-2.9 3.4h3' : 'M12.6 3.6a1.5 1.5 0 0 1 2.9.5c0 1.1-2.9 2-2.9 3.4h3'}
-        stroke={ACCENT}
         strokeWidth="1.2"
       />
     </Icon>
@@ -163,7 +211,7 @@ export function FormatPainterIcon() {
     <Icon>
       <rect x="3" y="2.5" width="12" height="5" rx="1" />
       <path d="M15 5h2v4.5h-7V12" />
-      <path d="M8.8 12h2.4v5.5a1.2 1.2 0 0 1-2.4 0Z" fill={ACCENT} stroke={ACCENT} />
+      <path d="M8.8 12h2.4v5.5a1.2 1.2 0 0 1-2.4 0Z" fill="currentColor" />
     </Icon>
   )
 }
@@ -173,7 +221,7 @@ export function StrikeIcon() {
   return (
     <Icon>
       <path d="M13.5 6.2c-.5-1.1-1.8-1.9-3.5-1.9-2.1 0-3.5 1.1-3.5 2.6 0 1.2.8 1.9 2.2 2.4M12.3 11.5c.8.5 1.2 1.1 1.2 1.9 0 1.5-1.5 2.6-3.6 2.6-1.8 0-3.2-.8-3.8-2" />
-      <path d="M3.5 10h13" stroke={ACCENT} />
+      <path d="M3.5 10h13" />
     </Icon>
   )
 }

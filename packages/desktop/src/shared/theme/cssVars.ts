@@ -1,4 +1,4 @@
-import { parseColor, toHex8 } from './color'
+import { composite, parseColor, toHex8 } from './color'
 import { deriveControlBorder } from './readability'
 import { DEFAULT_GLASS, DEFAULT_PALETTE, PALETTE_TOKENS, SURFACES, type PaletteToken, type ThemeSpec } from './spec'
 
@@ -36,6 +36,9 @@ export function themeToCssVars(spec: ThemeSpec): Record<string, string> {
   // A theme saved before controls had a colour of their own: its raised surface, not Dark's.
   if (spec.palette['control-bg'] === undefined && spec.palette['panel-2'] !== undefined) out['--control-bg'] = spec.palette['panel-2']
   if (spec.palette['control-border'] === undefined) out['--control-border'] = deriveControlBorder(spec.palette)
+  // A shade of the text over the dialog's colour, not the field colour: several themes make that the same as the
+  // dialog's, which leaves a button an edge and no fill.
+  out['--button-bg'] = toHex8(composite({ ...parseColor(out['--text']!)!, a: 0.07 }, parseColor(out['--popover']!)!))
   if (spec.material === 'glass') Object.assign(out, glassVars(spec))
   for (const s of SURFACES) {
     const g = spec.surfaces?.[s]?.gradient
@@ -46,6 +49,6 @@ export function themeToCssVars(spec: ThemeSpec): Record<string, string> {
 
 /** Every property `themeToCssVars` (and applyTheme's texture tiles and fonts) can set. */
 export const ALL_THEME_VARS: readonly string[] = [
-  ...PALETTE_TOKENS.map((t) => `--${t}`), '--texture-image', '--font-note', '--font-ui', '--glass-rim', '--glass-sheen',
+  ...PALETTE_TOKENS.map((t) => `--${t}`), '--button-bg', '--texture-image', '--font-note', '--font-ui', '--glass-rim', '--glass-sheen',
   ...SURFACES.flatMap((s) => [`--${s}-gradient`, `--${s}-texture`]),
 ]

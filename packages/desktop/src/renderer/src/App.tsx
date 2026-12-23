@@ -30,6 +30,7 @@ import { TitleBar } from './titleBar/TitleBar'
 import { Toolbar } from './Toolbar'
 import { findItem, firstOfKind } from './treeUtils'
 import { UpdateBanner } from './update/UpdateBanner'
+import { CloseIcon } from './toolbarIcons'
 
 export function useMenuCommands(setSettings: (s: Settings) => void, onShowAiActivity: () => void, onShowImport: () => void, onShowConnectAgents: () => void, onShowBackupImport: () => void): void {
   useEffect(
@@ -234,7 +235,7 @@ function Notices() {
     <div className="notice" data-testid="notice" role="status">
       <span>{messages[0]}</span>
       <button type="button" aria-label="Dismiss" data-testid="notice-dismiss" onClick={() => setMessages((all) => all.slice(1))}>
-        ×
+        <CloseIcon />
       </button>
     </div>
   )

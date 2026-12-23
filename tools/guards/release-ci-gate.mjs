@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Refuses to push a release tag until CI has passed on the commit it tags. Run by .githooks/pre-push.
 //
-// The release workflow repeats CI's checks before it builds anything, so a tag pushed while CI on its
-// commit is still running, cancelled or failed stops there and publishes nothing, and the version has to
-// be bumped again. Waiting for CI by hand before each tag was the step most often done by eye.
+// The release workflow publishes what CI built on release/<version> (scripts/release.mjs) and runs no check of its own,
+// and a pushed tag can be neither moved nor deleted: a tag on a commit CI has not passed would only burn its version.
 import { execFileSync } from 'node:child_process'
 
 /**
@@ -13,12 +12,12 @@ import { execFileSync } from 'node:child_process'
 export function ciVerdict(runs, sha) {
   const short = sha.slice(0, 8)
   const run = runs[0]
-  if (run === undefined) return `CI has not run on ${short}. Push main first, wait for CI to pass, then push the tag again.`
+  if (run === undefined) return `CI has not run on ${short}. Release with node scripts/release.mjs, which runs CI on release/<version> first.`
   if (run.status !== 'completed') return `CI on ${short} is still ${run.status}. Wait for it (gh run watch ${String(run.databaseId)}), then push the tag again.`
   if (run.conclusion === 'cancelled') {
     return `CI on ${short} was cancelled (gh run view ${String(run.databaseId)}). If no runner picked a job up, re-run it (gh run rerun ${String(run.databaseId)} --failed), wait for it to pass, then push the tag again.`
   }
-  if (run.conclusion !== 'success') return `CI on ${short} ended "${String(run.conclusion)}" (gh run view ${String(run.databaseId)} --log-failed). Fix it on main and tag the fixed commit with a new version.`
+  if (run.conclusion !== 'success') return `CI on ${short} ended "${String(run.conclusion)}" (gh run view ${String(run.databaseId)} --log-failed). Fix it and release the fixed commit.`
   return null
 }
 

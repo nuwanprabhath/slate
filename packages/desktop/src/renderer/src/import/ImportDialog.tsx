@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ImportProgress, OneNoteNotebook, OneNoteSectionGroup } from '@slate/importer'
 import type { BackupPick, OneNoteStatus } from '../../../shared/api'
 import { withConsent } from '../privacy/withConsent'
+import { CloseIcon } from '../toolbarIcons'
 import './import.css'
 
 type Stage =
@@ -102,7 +103,7 @@ export function ImportDialog({ onClose, initial = 'graph' }: { onClose: () => vo
           <h2>Import from OneNote</h2>
           {!running && (
             <button type="button" data-testid="import-close" onClick={onClose} aria-label="Close">
-              ✕
+              <CloseIcon />
             </button>
           )}
         </header>

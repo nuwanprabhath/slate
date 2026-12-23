@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AuditEntryRow } from '../../shared/api'
 import { errorText } from './vault/events'
+import { CloseIcon } from './toolbarIcons'
 
 const OUTCOME_TEXT: Record<string, string> = { ok: 'allowed', denied: 'denied', 'not-found': 'not found' }
 
@@ -52,7 +53,7 @@ export function AiActivity({ onClose }: { onClose: () => void }) {
               </button>
             )}
             <button type="button" data-testid="ai-activity-close" onClick={onClose} aria-label="Close">
-              ✕
+              <CloseIcon />
             </button>
           </span>
         </header>

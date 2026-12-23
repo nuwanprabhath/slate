@@ -12,9 +12,9 @@
   overflow: auto;
   padding: 16px 18px 14px;
   background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 13px;

@@ -5,6 +5,7 @@ import { ContextMenu, type MenuState } from './ContextMenu'
 import { applyDrop, DRAG_MIME, dropZone, type DropZone, type NodeId } from './dnd'
 import { accessItems, accessTitle } from './accessMenu'
 import { InlineRename } from './InlineRename'
+import { PlusIcon } from '../toolbarIcons'
 
 interface Props {
   nb: NotebookDoc
@@ -44,7 +45,7 @@ export function PageList({ nb, section, selectedPageId, onSelect, onDeleted }: P
               className={cls('tree-row', 'page-row', page.id === selectedPageId && 'selected', hint?.id === page.id && `drop-${hint.zone}`)}
               data-testid="page-item"
               data-level={page.level}
-              style={{ paddingLeft: 12 + page.level * 16 }}
+              style={{ paddingLeft: 10 + page.level * 14 }}
               draggable
               onDragStart={(e) => e.dataTransfer.setData(DRAG_MIME, page.id)}
               onDragOver={(e) => {
@@ -85,8 +86,9 @@ export function PageList({ nb, section, selectedPageId, onSelect, onDeleted }: P
       </ul>
       {section && (
         <div className="sidebar-actions">
-          <button type="button" data-testid="add-page" onClick={() => onSelect(nb.addPage(section.id).id)}>
-            Add page
+          <button type="button" data-testid="add-page" aria-label="Add page" title="Add page" onClick={() => onSelect(nb.addPage(section.id).id)}>
+            <PlusIcon />
+            Page
           </button>
         </div>
       )}

@@ -1,10 +1,12 @@
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { SECTION_COLORS, type NotebookDoc, type TreeItem } from '@slate/core'
 import { cls } from '../treeUtils'
 import { ContextMenu, type MenuItem, type MenuState } from './ContextMenu'
 import { applyDrop, DRAG_MIME, dropZone, type DropZone, type NodeId } from './dnd'
 import { accessItems, accessTitle } from './accessMenu'
 import { InlineRename } from './InlineRename'
+import { ChevronIcon, NewGroupIcon, PlusIcon } from '../toolbarIcons'
+import { nextSectionColor } from './sectionColor'
 
 interface Props {
   nb: NotebookDoc
@@ -28,7 +30,7 @@ export function SectionList({ nb, items, selectedSectionId, onSelect, onDeleted 
     })
 
   const addSection = (parent?: NodeId) => {
-    const id = nb.addSection('New section', parent)
+    const id = nb.addSection('New section', parent, nextSectionColor(items))
     nb.addPage(id)
     onSelect(id)
     setRenaming(id)
@@ -53,7 +55,7 @@ export function SectionList({ nb, items, selectedSectionId, onSelect, onDeleted 
         <div
           className={cls('tree-row', item.id === selectedSectionId && 'selected', hint?.id === item.id && `drop-${hint.zone}`)}
           data-testid={isGroup ? 'group-item' : 'section-item'}
-          style={{ paddingLeft: 8 + depth * 14 }}
+          style={{ paddingLeft: 8 + depth * 14, ...(isGroup ? {} : { '--section': item.color ?? SECTION_COLORS[0] }) } as CSSProperties}
           draggable
           onDragStart={(e) => e.dataTransfer.setData(DRAG_MIME, item.id)}
           onDragOver={(e) => {
@@ -75,7 +77,7 @@ export function SectionList({ nb, items, selectedSectionId, onSelect, onDeleted 
           onDoubleClick={() => setRenaming(item.id)}
           onContextMenu={(e) => openMenu(e, item)}
         >
-          {isGroup ? <span className="chevron">{open ? '▾' : '▸'}</span> : <span className="color-bar" style={{ background: item.color ?? SECTION_COLORS[0] }} />}
+          {isGroup ? <span className="chevron"><ChevronIcon direction={open ? 'down' : 'right'} /></span> : <span className="color-bar" style={{ background: item.color ?? SECTION_COLORS[0] }} />}
           {renaming === item.id ? (
             <InlineRename
               value={item.title}
@@ -119,11 +121,12 @@ export function SectionList({ nb, items, selectedSectionId, onSelect, onDeleted 
         {items.map((i) => renderItem(i, 0))}
       </ul>
       <div className="sidebar-actions">
-        <button type="button" data-testid="add-section" onClick={() => addSection()}>
-          Add section
+        <button type="button" data-testid="add-section" aria-label="Add section" title="Add section" onClick={() => addSection()}>
+          <PlusIcon />
+          Section
         </button>
-        <button type="button" className="secondary" data-testid="add-group" onClick={() => setRenaming(nb.addSectionGroup('New group'))}>
-          Add group
+        <button type="button" className="secondary" data-testid="add-group" aria-label="Add group" title="Add group" onClick={() => setRenaming(nb.addSectionGroup('New group'))}>
+          <NewGroupIcon />
         </button>
       </div>
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}

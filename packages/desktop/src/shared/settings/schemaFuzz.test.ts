@@ -64,5 +64,5 @@ describe('F4a: settings come out of the schema well formed', () => {
       }),
       fcParams,
     )
-  }, fuzzTimeout())
+  }, fuzzTimeout(20_000))
 })

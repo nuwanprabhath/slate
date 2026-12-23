@@ -1,8 +1,12 @@
 name: CI
 
+# - A pull request, a push to main and a push to ci/** run the whole gate (verify.yml): ci/** is how a work
+#   branch gets it without a pull request.
+# - A push to release/<version> runs the same gate and builds the packages beside it. release.yml signs and
+#   publishes those, and only when every job here passed on the commit its tag names.
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**', 'ci/**']
   pull_request:
 
 permissions:
@@ -13,7 +17,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Every job lives in the reusable workflow, which release.yml calls too (review F4).
+  # A release moves main to the commit its release/<version> run passed on. That run stands for the push to main;
+  # anything short of a green run holding its manifest (or no answer from GitHub) runs the gate again.
+  candidate:
+    name: Whether this commit passed as a release candidate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.find.outputs.run-id != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-artifacts.mjs find "$GITHUB_SHA" "$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+  # Every check lives in the reusable workflow (review F4).
   verify:
     name: Verify
+    needs: candidate
+    if: ${{ !cancelled() && needs.candidate.outputs.passed != 'true' }}
     uses: ./.github/workflows/verify.yml
+    with:
+      package: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') }}
+    # D-1: empty until the maintainer adds them; only the macOS packaging step reads them.
+    secrets:
+      MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

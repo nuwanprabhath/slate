@@ -3,6 +3,7 @@ import type { UpdateState } from '../../../shared/api'
 import { openSettings } from '../settings/open'
 import { bannerText } from './bannerText'
 import { UpdatePasswordForm } from './UpdatePasswordForm'
+import { CloseIcon } from '../toolbarIcons'
 import './update.css'
 
 export function UpdateBanner() {
@@ -82,7 +83,7 @@ export function UpdateBanner() {
             Update settings
           </button>
           <button type="button" className="update-banner-close" aria-label="Dismiss" data-testid="update-dismiss" onClick={() => void u.dismiss()}>
-            ×
+            <CloseIcon />
           </button>
         </>
       )}

@@ -86,13 +86,14 @@ export async function createBoxAt(page: Page, x: number, y: number): Promise<voi
  * that backs Chromium's pointer capture from each other mid-drag, and share one X selection for the
  * clipboard; a display per worker removes both at the source, so playwright.config.ts does not have
  * to find the specs that drag or copy. `-displayfd` lets Xvfb pick a free display and report it, so
- * two workers (or a surrounding `xvfb-run`) never pick the same number.
+ * two workers (or a surrounding `xvfb-run`) never pick the same number. `-noreset`: by default Xvfb resets when its
+ * last client leaves, and an app starting in that moment finds no display ("Missing X server").
  *
  * macOS has one window server and one clipboard per machine and no Xvfb, so there the specs that
  * share them stay in the serial `os-shared` project.
  */
 async function startXvfb(): Promise<{ display: string; stop: () => Promise<void> }> {
-  const child = spawn('Xvfb', ['-displayfd', '3', '-screen', '0', '1920x1080x24', '-nolisten', 'tcp'], { stdio: ['ignore', 'ignore', 'inherit', 'pipe'] })
+  const child = spawn('Xvfb', ['-displayfd', '3', '-screen', '0', '1920x1080x24', '-nolisten', 'tcp', '-noreset'], { stdio: ['ignore', 'ignore', 'inherit', 'pipe'] })
   const number = await new Promise<string>((resolve, reject) => {
     let reported = ''
     ;(child.stdio[3] as Readable).on('data', (chunk: Buffer) => {

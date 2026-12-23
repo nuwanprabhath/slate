@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CloseIcon } from './toolbarIcons'
 
 export function ConnectAgents({ onClose }: { onClose: () => void }) {
   const [claudeCommand, setClaudeCommand] = useState<string | null>(null)
@@ -22,7 +23,7 @@ export function ConnectAgents({ onClose }: { onClose: () => void }) {
         <header>
           <h2>Connect AI agents</h2>
           <button type="button" data-testid="connect-agents-close" onClick={onClose} aria-label="Close">
-            ✕
+            <CloseIcon />
           </button>
         </header>
         <p>Slate shares nothing until you allow it: right-click a notebook, section or page → AI access.</p>

@@ -16,16 +16,16 @@
 :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), textarea) { padding: 4px 8px; }
 
 /*
- * The chevron is two gradient triangles in currentColor, so it follows the text colour; a mask
+ * The chevron is two gradient strokes in currentColor, so it follows the text colour; a mask
  * would need a pseudo-element, which a <select> cannot have.
  */
 :where(select) {
   appearance: none;
-  min-height: 26px;
-  padding: 2px 26px 2px 8px;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 13px center, right 9px center;
-  background-size: 4px 4px, 4px 4px;
+  min-height: 28px;
+  padding: 2px 26px 2px 9px;
+  background-image: linear-gradient(45deg, transparent 43%, currentColor 43% 57%, transparent 57%), linear-gradient(135deg, transparent 43%, currentColor 43% 57%, transparent 57%);
+  background-position: right 12px center, right 8px center;
+  background-size: 5px 5px, 5px 5px;
   background-repeat: no-repeat;
   cursor: pointer;
 }
@@ -36,12 +36,12 @@
   flex: none;
   display: inline-grid;
   place-content: center;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   margin: 2px 0 0;
   background: var(--control-bg);
   border: 1px solid var(--control-border);
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
   vertical-align: middle;
 }
@@ -76,8 +76,8 @@
 /* The font combo box (settings/fields/FontCombo.tsx). */
 .font-combo { position: relative; display: inline-flex; width: 240px; }
 .font-combo input { flex: 1; min-width: 0; padding-right: 28px; }
-.font-combo-toggle { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 24px; background: none; border: none; color: var(--text); cursor: pointer; }
-.font-combo-list { position: absolute; z-index: 20; top: calc(100% + 2px); left: 0; right: 0; max-height: 240px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--popover); border: 1px solid var(--border); border-radius: var(--radius-control); box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
+.font-combo-toggle { display: grid; place-items: center; padding: 0; position: absolute; right: 1px; top: 1px; bottom: 1px; width: 24px; background: none; border: none; color: var(--text); cursor: pointer; }
+.font-combo-list { position: absolute; z-index: 20; top: calc(100% + 2px); left: 0; right: 0; max-height: 240px; overflow: auto; margin: 0; padding: 4px; list-style: none; background: var(--popover); border: 1px solid var(--ink-line); border-radius: var(--radius-menu); box-shadow: var(--shadow-menu); }
 .font-combo-list li { padding: 4px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .font-combo-list li[aria-selected='true'] { background: var(--selected); }
 .font-combo-error { color: var(--danger); font-size: 12px; }
@@ -94,9 +94,11 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 26px;
-  padding: 3px 10px;
-  background: var(--control-bg);
+  min-height: 28px;
+  padding: 3px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--button-bg);
   color: var(--text);
   border: 1px solid var(--control-border);
   border-radius: var(--radius-control);

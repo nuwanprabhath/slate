@@ -1,5 +1,5 @@
 /* "Encrypt my notes" wizard, join dialog and sync-vault banners: theme tokens only. */
-.vault-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgb(0 0 0 / 0.35); }
+.vault-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--overlay); }
 .vault-dialog {
   display: flex;
   flex-direction: column;
@@ -9,9 +9,9 @@
   overflow: auto;
   padding: 22px 24px 18px;
   background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 13px;
@@ -29,7 +29,7 @@
 .vault-steps li[data-state='done']::before { content: '✓ '; }
 .vault-steps li[data-state='active'] { font-weight: 600; }
 .vault-steps li[data-state='todo'] { opacity: 0.55; }
-.vault-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--popover); border-bottom: 1px solid var(--border); color: var(--text); font-size: 13px; }
+.vault-banner { display: flex; align-items: center; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 6px 12px; background: var(--popover); border-bottom: 1px solid var(--border); color: var(--text); font-size: 13px; }
 .vault-banner-text { flex: 1; }
 .security-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -40,9 +40,9 @@
 }
 
 /* Settings → Security: the cryptographic module's label/value list. */
-.security-module { display: grid; gap: 2px; margin: 0 0 8px; font-size: 13px; }
-.security-module > div { display: flex; gap: 8px; }
-.security-module dt { color: var(--muted); min-width: 140px; }
+.security-module { display: grid; gap: 8px; margin: 0 0 8px; font-size: 13px; }
+.security-module > div { display: flex; gap: 16px; }
+.security-module dt { color: var(--muted); flex: 0 0 150px; }
 .security-module dd { margin: 0; overflow-wrap: anywhere; }
 
 /* The wizard's profile choice (C5): shown only where the FIPS module runs. */
@@ -71,8 +71,11 @@
 .vault-dialog .vault-field > input { width: 100%; }
 .settings-group > .lock-link, .settings-link { align-self: flex-start; padding: 0; margin-top: -6px; }
 
-/* Settings → Security's groups: a titled box holding a stack of fields. */
-.settings-group { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; margin: 0; padding: 10px 14px 14px; border: 1px solid var(--border); border-radius: 6px; }
-.settings-group > legend { padding: 0 4px; font-weight: 600; }
+/*
+ * Settings → Security's groups: a heading over a rule, then a stack of fields on the section's own edge.
+ * The legend floats so it lays out as an ordinary first line rather than cutting into a border.
+ */
+.settings-group { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; margin: 22px 0 0; padding: 0; border: none; }
+.settings-group > legend { float: left; width: 100%; margin-bottom: 0; padding: 0 0 8px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; }
 .settings-group > p { margin: 0; }
 .vault-hint:empty { display: none; }

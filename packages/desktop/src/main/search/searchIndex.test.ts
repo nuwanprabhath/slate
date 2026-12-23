@@ -202,6 +202,8 @@ describe('SearchIndex', () => {
 
   it('builds once on startup and rebuilds when the index version changes', () => {
     const { file, index } = setup()
+    // The build runs in timed slices: on a busy machine setup's leaves pages to do, and a query finishes them.
+    index.query(q('alpha'))
     index.close()
     const store = new DocStore(file)
     const again = new SearchIndex(store)

@@ -1,25 +1,33 @@
-.toolbar { container: toolbar / inline-size; display: flex; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--toolbar-bg); }
+.toolbar { container: toolbar / inline-size; display: flex; align-items: center; padding: 4px 8px 8px 12px; background: var(--toolbar-bg); }
 /* Related controls wrap as one group, never one button alone. Each group draws its separator before
    it; the one starting a row keeps the space but not the line (useRowStarts), and the groups sit one
    separator to the left so that space falls in the toolbar's padding. */
 .toolbar-flow { flex: 1; min-width: 0; }
 .toolbar-groups { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; margin-left: -9px; }
 .toolbar .tb-group { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 1px; }
-.toolbar .tb-group::before { content: ''; flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
+.toolbar .tb-group::before { content: ''; flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--ink-line); }
 .toolbar .tb-group.tb-status { margin-left: auto; }
 .toolbar .tb-group.tb-status::before, .toolbar .tb-group.row-start::before { background: none; }
-.toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 4px; background: none; border: 1px solid transparent; border-radius: 4px; color: var(--text); font: inherit; font-size: 14px; line-height: 1; vertical-align: middle; cursor: pointer; }
+.toolbar button { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 4px; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--text); font: inherit; font-size: 14px; line-height: 1; vertical-align: middle; cursor: pointer; }
 .toolbar button:hover:not(:disabled) { background: var(--hover); }
-.toolbar button.active { background: var(--selected); border-color: var(--border); }
-.toolbar button:disabled, .toolbar select:disabled { opacity: 0.4; cursor: default; }
+.toolbar button.active { background: var(--accent-wash); color: var(--accent); }
+/* Quieter than B/I/U beside them, which show their own weight. */
+.toolbar button:has(> .tb-heading) { padding: 0 2px; }
+.toolbar .tb-heading { font-size: 13px; font-weight: 600; }
+/* Dimmed, not gone: with no box in edit the whole bar is disabled. */
+.toolbar button:disabled, .toolbar select:disabled { opacity: 0.55; cursor: default; }
 /* Colours, chevron and padding come from controls.css; the widths keep text clear of the chevron. */
-.toolbar select { height: 28px; min-width: 76px; margin: 0 2px; }
+.toolbar select { height: 28px; min-width: 72px; margin: 0 2px; font-size: 13px; }
+/* A well in the bar rather than an outlined field; focus still draws the one ring (controls.css). */
+.toolbar select:not(:focus) { background-color: var(--ink-wash); border-color: transparent; }
+.toolbar select:not(:focus):hover:not(:disabled) { background-color: var(--selected); }
 .toolbar select[data-testid='tb-font'] { min-width: 88px; }
 .toolbar .split, .toolbar .split-menu { position: relative; display: inline-flex; align-items: center; }
-.toolbar .chevron { min-width: 14px; width: 14px; padding: 0; }
-.toolbar .style-menu { position: absolute; top: 32px; left: -28px; z-index: 50; display: flex; flex-direction: column; min-width: 110px; padding: 4px; background: var(--popover); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); }
+.toolbar .chevron { min-width: 14px; width: 14px; padding: 0; color: var(--muted); }
+.toolbar .align-button > svg:last-child { color: var(--muted); }
+.toolbar .style-menu { position: absolute; top: 32px; left: -28px; z-index: 50; display: flex; flex-direction: column; min-width: 110px; padding: 4px; background: var(--popover); border: 1px solid var(--ink-line); border-radius: var(--radius-menu); box-shadow: var(--shadow-menu); }
 .toolbar .style-menu button { justify-content: flex-start; white-space: nowrap; }
-.toolbar .style-menu .menu-item { display: block; text-align: left; padding: 6px 10px; background: none; border: none; border-radius: 4px; color: var(--text); font: inherit; cursor: pointer; }
+.toolbar .style-menu .menu-item { display: block; text-align: left; padding: 6px 10px; background: none; border: none; border-radius: 5px; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .toolbar .style-menu .menu-item:hover { background: var(--hover); }
 .toolbar .align-button { gap: 2px; padding: 0 4px; }
 .toolbar .align-menu { left: 0; min-width: 190px; }

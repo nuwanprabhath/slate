@@ -12,15 +12,17 @@ html[data-motion='reduced'] .slate-pending-caret { animation: none; }
  * by the page's order (--z); every handle bar sits above every body, so a box under another can
  * always be grabbed. Bodies are opaque, so overlapping text does not show through.
  */
-.slate-box { position: absolute; display: flex; flex-direction: column; border: 1px solid transparent; border-radius: 4px; cursor: auto; }
-.slate-box-body { position: relative; z-index: var(--z); flex: 1; border-radius: 3px; background: linear-gradient(var(--page), var(--page)), var(--bg); }
+.slate-box { position: absolute; display: flex; flex-direction: column; border: 1px solid transparent; border-radius: 0 0 7px 7px; cursor: auto; }
+.slate-box-body { position: relative; z-index: var(--z); flex: 1; border-radius: 0 0 6px 6px; background: linear-gradient(var(--page), var(--page)), var(--bg); }
 .slate-box.is-selected .slate-box-body { outline: 2px solid var(--accent); outline-offset: 1px; }
 .slate-box.is-selected .slate-box-bar, .slate-box.handle-shown .slate-box-bar { opacity: 1; }
-.slate-box.is-selected .slate-box-handle { background: var(--accent); }
+.slate-box.is-selected .slate-box-bar { --handle: var(--accent); color: var(--accent-contrast); }
 .slate-box:hover, .slate-box:focus-within { border-color: var(--border); }
-.slate-box-bar { position: absolute; z-index: calc(var(--z) + 100000); top: -18px; left: -1px; right: -1px; height: 18px; display: flex; gap: 2px; opacity: 0; }
+.slate-box-bar { position: absolute; z-index: calc(var(--z) + 100000); top: -18px; left: -1px; right: -1px; height: 18px; display: flex; overflow: hidden; border-radius: 7px 7px 0 0; background: var(--handle); opacity: 0; --handle: color-mix(in srgb, var(--text) 11%, var(--bg)); color: var(--muted); }
 .slate-box:hover .slate-box-bar, .slate-box:focus-within .slate-box-bar { opacity: 1; }
-.slate-box-handle { flex: 1; cursor: move; background: var(--panel-2); border-radius: 4px 4px 0 0; }
+/* The grip: two rows of dots in the middle of the bar. */
+.slate-box-handle { flex: 1; cursor: grab; background: radial-gradient(circle, currentColor 1px, transparent 1.3px) center / 5px 5px no-repeat; background-size: 5px 5px; background-repeat: repeat; background-clip: content-box; padding: 4px calc(50% - 38px) 4px calc(50% - 12px); outline-offset: -2px; }
+.slate-box-handle:active { cursor: grabbing; }
 .slate-box-resize { position: absolute; z-index: var(--z); }
 .slate-box-resize-e { top: 0; right: -5px; width: 9px; height: 100%; cursor: ew-resize; }
 .slate-box-resize-w { top: 0; left: -5px; width: 9px; height: 100%; cursor: ew-resize; }
@@ -31,7 +33,7 @@ html[data-motion='reduced'] .slate-pending-caret { animation: none; }
 .context-menu button[role='menuitem']:disabled { color: var(--muted); cursor: default; background: none; }
 .slate-box-content { position: relative; padding: 6px 8px; outline: none; min-height: 1.6em; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .slate-box-content p { margin: 0; }
-.slate-link-popover { position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 6px; width: 280px; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
+.slate-link-popover { position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 6px; width: 280px; padding: 8px; background: var(--popover); border: 1px solid var(--ink-line, var(--border)); border-radius: 9px; box-shadow: var(--shadow-menu, 0 4px 16px rgb(0 0 0 / 0.25)); font-size: 13px; }
 .slate-link-popover input { padding: 4px 6px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; color: inherit; font: inherit; }
 .slate-link-popover input[aria-invalid='true'] { border-color: #d33; }
 .slate-link-error { color: #d33; font-size: 12px; }
@@ -43,12 +45,12 @@ html[data-motion='reduced'] .slate-pending-caret { animation: none; }
 .slate-box-content h3 { font-size: 1.15em; }
 .slate-box-content ul, .slate-box-content ol { margin: 0; padding-left: 1.6em; }
 .slate-box-content blockquote { margin: 0; padding-left: 10px; border-left: 3px solid var(--border); color: var(--muted); }
-.slate-box-content code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Ubuntu Mono', monospace; font-size: 0.92em; background: var(--panel-2); padding: 0 3px; border-radius: 3px; }
-.slate-box-content pre { margin: 4px 0; padding: 8px 10px; border-radius: 4px; background: var(--panel); white-space: pre; overflow-x: auto; }
+.slate-box-content code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, 'Ubuntu Mono', monospace; font-size: 0.92em; background: var(--ink-wash, var(--panel-2)); padding: 1px 4px; border-radius: 4px; }
+.slate-box-content pre { margin: 4px 0; padding: 9px 12px; border-radius: 6px; background: var(--ink-wash, var(--panel)); white-space: pre; overflow-x: auto; }
 .slate-box-content pre code { background: none; padding: 0; font-size: 13px; }
 .slate-box-content table { border-collapse: collapse; margin: 4px 0; }
 .slate-box-content td, .slate-box-content th { border: 1px solid var(--border); padding: 4px 6px; min-width: 60px; vertical-align: top; }
-.slate-box-content th { background: var(--panel); text-align: left; }
+.slate-box-content th { background: var(--ink-wash, var(--panel)); text-align: left; }
 .slate-box-content img { max-width: 100%; display: block; }
 /* A picture dragged to a spot in its box (floatImages.ts) sits over the text there, as in OneNote. */
 .slate-box-content img[data-x] { z-index: 1; }
@@ -70,12 +72,13 @@ html[data-motion='reduced'] .slate-pending-caret { animation: none; }
 .hljs-number, .hljs-literal { color: var(--code-number); }
 .hljs-comment { color: var(--code-comment); font-style: italic; }
 .hljs-title, .hljs-function { color: var(--code-title); }
-.slate-box-lock { width: 26px; border: none; border-radius: 4px 4px 0 0; background: var(--panel-2); color: var(--muted); cursor: pointer; display: grid; place-items: center; padding: 0; }
-.slate-box-lock[aria-pressed='true'] { color: var(--warning); visibility: visible; opacity: 1; }
-.slate-box.is-private { border: 1px dashed var(--warning); }
-.slate-box.is-private .slate-box-body { background: repeating-linear-gradient(45deg, transparent 0 8px, color-mix(in srgb, var(--warning) 7%, transparent) 8px 16px), linear-gradient(var(--page), var(--page)), var(--bg); }
+.slate-box-lock { width: 26px; border: none; background: none; color: inherit; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.slate-box-lock:hover { background: color-mix(in srgb, currentColor 18%, transparent); }
+.slate-box.is-private { border-color: color-mix(in srgb, var(--warning) 45%, transparent); }
+.slate-box.is-private:not(.is-selected) .slate-box-bar { --handle: color-mix(in srgb, var(--warning) 26%, var(--bg)); color: color-mix(in srgb, var(--warning) 75%, var(--text)); }
+.slate-box.is-private .slate-box-body { background: linear-gradient(color-mix(in srgb, var(--warning) 6%, transparent), color-mix(in srgb, var(--warning) 6%, transparent)), linear-gradient(var(--page), var(--page)), var(--bg); }
 .slate-box.is-private .slate-box-bar, .slate-box.has-conflict .slate-box-bar { opacity: 1; }
-.slate-box-conflict { border: none; border-radius: 4px 4px 0 0; padding: 0 6px; font-size: 10px; line-height: 18px; background: var(--warning); color: var(--page); cursor: pointer; white-space: nowrap; }
+.slate-box-conflict { border: none; border-radius: 0; padding: 0 6px; font-size: 10px; line-height: 18px; background: var(--warning); color: var(--page); cursor: pointer; white-space: nowrap; }
 /* Where the gap cursor still appears (beside an image at a box edge) it is a vertical text caret, not an underline. */
 .slate-box-content .ProseMirror-gapcursor:after { top: 0; width: 0; height: 1.45em; border-top: none; border-left: 1.5px solid currentColor; }
 /* A to-do item (TodoList in extensions.ts): its box takes the bullet's place, and a click on it (it is the <li>'s own pseudo-element) ticks it. */

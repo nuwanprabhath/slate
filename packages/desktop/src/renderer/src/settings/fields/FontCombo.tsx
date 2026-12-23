@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { ChevronIcon } from '../../toolbarIcons'
 import { CURATED_FONTS, fontCssValue, isValidFontName } from '../../../../shared/theme/fonts'
 
 const THEME_DEFAULT = 'Theme default'
@@ -115,7 +116,7 @@ export function FontCombo({ testId, label, value, onChange }: {
           }}
         />
         <button type="button" className="font-combo-toggle" tabIndex={-1} aria-label={`Show ${label.toLowerCase()} list`} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((o) => !o)}>
-          ▾
+          <ChevronIcon />
         </button>
         {open && (
           <ul className="font-combo-list" id={listId} role="listbox" data-testid={`${testId}-list`}>

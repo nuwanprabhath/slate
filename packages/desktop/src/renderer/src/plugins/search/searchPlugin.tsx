@@ -7,6 +7,7 @@ import { SEARCH_OPEN_COMMAND, SEARCH_VIEW_ID } from '../ids'
 import type { PluginContext, SlatePlugin } from '../types'
 import { confirmText, replaceNotice, replaceRequest, sameMatches, tickKey } from './replacePlan'
 import { effectiveScope, resolveScope, summaryText, type StoredScope } from './scope'
+import { ChevronIcon, CloseIcon } from '../../toolbarIcons'
 import './search.css'
 
 const TYPE_DEBOUNCE_MS = 200
@@ -296,7 +297,7 @@ function SearchPanel({ ctx, store }: { ctx: PluginContext; store: Store }) {
             />
             {query !== '' && (
               <button type="button" className="search-clear" data-testid="search-clear" title="Clear search" aria-label="Clear search" onMouseDown={(e) => e.preventDefault()} onClick={clear}>
-                ✕
+                <CloseIcon />
               </button>
             )}
             {TOGGLES.map((t) => (
@@ -393,7 +394,7 @@ function SearchPanel({ ctx, store }: { ctx: PluginContext; store: Store }) {
               }}
             >
               <span className="search-chevron" aria-hidden="true">
-                {collapsed.has(row.page.pageId) ? '›' : '⌄'}
+                <ChevronIcon direction={collapsed.has(row.page.pageId) ? 'right' : 'down'} />
               </span>
               {preview && (
                 <TickBox

@@ -30,6 +30,8 @@ test('UI: find in notes replace preview', async ({ app, page }) => {
   await page.getByTestId('search-match').nth(1).getByRole('checkbox').uncheck()
   await expect(page.getByTestId('search-replace-confirm')).toHaveText('Replace 2 in 2 pages')
   await reviewUi(app, page, 'find in notes replace preview')
+  // The panel lays its fields out in a column, where a flex-basis meant for the find bar's row is a height.
+  expect((await page.getByTestId('search-input').locator('..').boundingBox())!.height).toBeLessThan(40)
 })
 
 test('UI: find in notes replace, notes changed since the search', async ({ app, page }) => {

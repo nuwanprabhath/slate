@@ -1,19 +1,22 @@
-.activity-bar { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 48px; flex: none; padding-top: 8px; background: var(--panel-2); border-right: 1px solid var(--border); }
+.activity-bar { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 48px; flex: none; padding-top: 2px; background: var(--sidebar-bg); }
 .activity-bottom { margin-top: auto; padding-bottom: 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.activity-button {position: relative; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; background: none; border: none; border-radius: 6px; color: var(--muted); cursor: pointer; }
+.activity-button {position: relative; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; background: none; border: none; border-radius: 8px; color: var(--muted); cursor: pointer; }
 .activity-button:hover { background: var(--hover); color: var(--text); }
-.activity-button.active { color: var(--text); }
-.activity-button.active::before { content: ''; position: absolute; left: -4px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent); }
+.activity-button.active { background: var(--accent-wash); color: var(--accent); }
 .column { display: flex; flex: none; min-width: 0; min-height: 0; }
 .column > .sidebar-col { flex: 1; min-width: 0; border-right: none; }
-.splitter { position: relative; flex: none; width: 1px; background: var(--border); cursor: col-resize; outline: none; z-index: 5; }
+.splitter { position: relative; flex: none; width: 1px; background: var(--ink-line); cursor: col-resize; outline: none; z-index: 5; }
+/* The last splitter runs along the sheet's edge, which is line enough until it is pointed at. */
+.splitter[data-testid='splitter-pages'], .splitter[data-testid='splitter-search'] { background: transparent; }
 .splitter::before { content: ''; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px; }
-.splitter:hover, .splitter:focus-visible, .splitter.dragging { background: var(--accent); }
-.splitter > .collapse-button { position: absolute; top: 50%; left: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 50%; background: var(--panel-2); color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); opacity: 0; visibility: hidden; transition: opacity 120ms, visibility 0s linear 120ms; }
+.splitter:hover { background: var(--control-border); }
+.splitter:focus-visible, .splitter.dragging { background: var(--accent); }
+.splitter > .collapse-button { position: absolute; top: 50%; right: 0; width: 16px; height: 36px; margin-top: -18px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid var(--control-border); border-right: none; border-radius: 6px 0 0 6px; background: var(--popover); color: var(--text); font-size: 14px; line-height: 1; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity 120ms, visibility 0s linear 120ms; }
+/* A tab on its own column's side of the line, so it never covers the names in the next column. */
 .splitter:hover > .collapse-button, .splitter:focus-visible > .collapse-button, .splitter:focus-within > .collapse-button { opacity: 1; visibility: visible; transition: opacity 120ms; }
-.splitter > .collapse-button:hover { background: var(--hover); color: var(--text); }
+.splitter > .collapse-button:hover { background: linear-gradient(var(--selected), var(--selected)), var(--popover); }
 .splitter > .collapse-button:focus-visible, .rail-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.column-rail { flex: none; width: 20px; box-sizing: border-box; display: flex; justify-content: center; padding-top: 8px; background: var(--panel); border-left: 1px solid var(--border); cursor: pointer; }
+.column-rail { flex: none; width: 20px; box-sizing: border-box; display: flex; justify-content: center; padding-top: 8px; border-left: 1px solid var(--ink-line); cursor: pointer; }
 .column-rail:hover { background: var(--hover); }
 .rail-button { display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: none; border-radius: 4px; background: none; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; }
 .rail-button:hover { color: var(--text); }

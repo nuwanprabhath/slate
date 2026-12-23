@@ -29,19 +29,19 @@ before you tag `v0.2.0`.
   POAM-01, -02, -03 and -07 stay open (`poam.md`). Nothing to do for 0.2.0 unless you have decided to buy a Developer
   ID; if you have, do it before tagging, because it changes `fips.dylib`'s bytes and its pin (POAM-07).
 - [ ] **Ship C5 and C9 together (both in 0.2.0).** No 0.1.x or 0.2.x-without-C9 build may change a v2 vault's password.
-- [x] **The tag runs the full gate** (release.yml, 0.7.0). `release.yml`'s first job (`gate`) refuses a tag whose
-  commit is not an ancestor of `origin/main` and checks the tag against both `package.json` versions; its `verify`
-  job then calls `.github/workflows/verify.yml`, the same reusable workflow CI runs on a push, so a tag runs lint,
-  guards, traceability, the guard-commit check, unit, main-process, the Linux e2e suite, the memory evidence
-  (T-ZERO-04/06) and the native matrix. `build`, `sbom` and `publish` all depend on `gate` and `verify`, so a red
-  check cannot publish. Before 0.7.0 the release ran only typecheck plus the unit and main-process tests, which is
-  how v0.6.7 was published from a commit whose Ubuntu e2e job had failed (review F4) — the "Linux CI is green" tick
-  above is no longer the only thing standing between a failing test and an immutable release.
+- [x] **The released commit passed the full gate** (0.10.0). `node scripts/release.mjs` pushes it to
+  `release/<version>`, where `ci.yml` runs `.github/workflows/verify.yml` (lint, guards, traceability, the
+  guard-commit check, unit, main-process, the Linux e2e suite, the memory evidence (T-ZERO-04/06) and the native
+  builds that ship) and builds the packages. Its last job, `seal`, needs every other one and records each file's
+  SHA-256. `release.yml` refuses a tag whose commit is not an ancestor of `origin/main`, whose version differs from
+  either `package.json`, or that has no green run of that kind on exactly that commit, and `publish` signs only
+  files with the sealed hashes, so a red check cannot publish. The native build for darwin-x64, which no release
+  ships, runs in the nightly.
 - [x] **The traced tests ran and passed on the tagged commit** (0.7.0). `verify.yml`'s `evidence` job downloads
-  every runner's JSON report from this run and runs `node scripts/traceability.mjs --verify-run`, which fails
-  unless each traced test id has a *passing* result on this commit; `release.yml` attaches its output to the
-  GitHub release as `traceability-evidence.json`. Everything in that output's `MANUAL` table is one of the
-  steps below, and no MANUAL entry counts as a test that ran (review F9).
+  every runner's JSON report from the candidate's run and runs `node scripts/traceability.mjs --verify-run`, which
+  fails unless each traced test id has a *passing* result on this commit; `release.yml` checks that its output names
+  the tagged commit and attaches it to the GitHub release as `traceability-evidence.json`. Everything in that
+  output's `MANUAL` table is one of the steps below, and no MANUAL entry counts as a test that ran (review F9).
 - [ ] **The packaged app passes its own e2e run**: `npm run e2e:packaged` against the built package (no CI job
   runs `packages/desktop/e2e-packaged/`, so T-POST-13 has no result in the evidence file and appears under
   MANUAL). Run it on the release candidate before tagging.

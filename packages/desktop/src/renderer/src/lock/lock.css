@@ -4,7 +4,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: var(--bg);
+  background: var(--toolbar-bg);
   color: var(--text);
   font-family: var(--font-ui);
   -webkit-app-region: drag;
@@ -17,9 +17,9 @@
   width: 300px;
   padding: 28px 28px 20px;
   background: var(--popover);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
+  border: 1px solid var(--ink-line);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog);
   -webkit-app-region: no-drag;
 }
 .lock-icon { align-self: center; }
@@ -38,7 +38,7 @@
 .lock-secondary:disabled { opacity: 0.6; cursor: default; }
 .lock-sandbox-note { margin: 4px 0 0; color: var(--muted); font-size: 11px; text-align: center; max-width: 320px; }
 
-.migration-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--popover); border-bottom: 1px solid var(--border); color: var(--text); font-size: 13px; }
+.migration-banner { display: flex; align-items: center; gap: 12px; min-height: 40px; box-sizing: border-box; padding: 6px 12px; background: var(--popover); border-bottom: 1px solid var(--border); color: var(--text); font-size: 13px; }
 .migration-banner-text { flex: 1; }
 .migration-banner-error { color: var(--danger); }
 
