@@ -52,6 +52,11 @@ html[data-material='glass'] :is(.sidebar, .activity-bar, .toolbar, .title-bar) {
   background: transparent;
   --glass-tint: var(--sidebar-bg);
 }
+/* The frame is the glass panes themselves; nothing opaque sits behind the page. */
+html[data-material='glass'] :is(.app-main, .side-pane) { background: none; }
+/* Each pane is a layer of its own, so its menus only clear the page if the pane does. */
+html[data-material='glass'] .sidebar { z-index: 2; }
+html[data-material='glass'] .toolbar { z-index: 3; }
 html[data-material='glass'] :is(.toolbar, .title-bar) { --glass-tint: var(--toolbar-bg); }
 html[data-material='glass'] :is(.sidebar, .activity-bar, .toolbar, .title-bar)::before,
 html[data-material='glass'] :is(.sidebar, .activity-bar, .toolbar, .title-bar)::after {
@@ -94,9 +99,8 @@ html[data-material='glass']:not([data-texture='none']) .page-view {
     linear-gradient(to right, var(--reading-edge), var(--bg) var(--reading-feather), var(--bg) calc(100% - var(--reading-feather)), var(--reading-edge));
 }
 
-/* Folio-style themes (an Inter UI font): pill-shaped buttons and dropdowns. */
-html[data-ui-font='inter'] :is(.toolbar button, .toolbar select, .title-bar button) { border-radius: 999px; }
-html[data-ui-font='inter'] .slate-box-content { line-height: 1.6; }
+/* A text serif wants more air between lines than the interface fonts do. */
+html[data-font='source-serif'] .slate-box-content { line-height: 1.6; }
 
 /* Animations: Off (or automatic with the OS asking for less motion, or no GPU). */
 html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-motion='reduced'] *::after {
@@ -106,17 +110,25 @@ html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-
 }
 
 /* Appearance section */
-.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 16px 14px; }
 .theme-card-wrap { position: relative; }
-.theme-card { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 8px; text-align: left; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font: inherit; }
-.theme-card[data-active='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.theme-swatches { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
-.theme-swatch { flex: 1; }
-.theme-card-name { font-weight: 600; }
-.theme-card-effects { color: var(--muted); font-size: 11px; }
-.theme-card-actions { position: absolute; top: 4px; right: 4px; display: flex; gap: 2px; }
-/* Compact on purpose: they sit over the card's corner, so they keep their small type and the popover fill. */
-.theme-card-actions button { padding: 1px 5px; font-size: 11px; background: var(--popover); color: var(--text); border: 1px solid var(--control-border); border-radius: 4px; cursor: pointer; }
+.theme-card { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 0; text-align: left; background: none; color: var(--text); border: none; border-radius: 9px; cursor: pointer; font: inherit; }
+/* A window seen from its top-left corner. The ring marks the theme in use. */
+.theme-preview { display: block; height: 92px; margin-bottom: 7px; overflow: hidden; border-radius: 8px; box-shadow: 0 0 0 1px var(--ink-line); }
+.theme-card:hover .theme-preview { box-shadow: 0 0 0 1px var(--control-border); }
+.theme-card[data-active='true'] .theme-preview { box-shadow: 0 0 0 2px var(--popover), 0 0 0 4px var(--accent); }
+.theme-preview-frame { display: flex; height: 100%; padding-top: 14px; }
+.theme-preview-side { display: flex; flex-direction: column; gap: 6px; width: 34%; padding: 6px 8px; }
+.theme-preview-page { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 11px 10px; border-top-left-radius: 6px; }
+.theme-line { display: block; height: 3px; border-radius: 2px; }
+.theme-line.title { height: 6px; margin-bottom: 3px; }
+.theme-preview .theme-line { opacity: 0.85; }
+.theme-card-name { padding-right: 78px; font-weight: 600; }
+.theme-card-effects { color: var(--muted); font-size: 12px; }
+.theme-card-actions { position: absolute; right: 0; bottom: 8px; display: flex; gap: 2px; opacity: 0; }
+.theme-card-wrap:hover .theme-card-actions, .theme-card-wrap:focus-within .theme-card-actions { opacity: 1; }
+.theme-card-actions button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; background: none; color: var(--muted); border: none; border-radius: 5px; cursor: pointer; }
+.theme-card-actions button:hover { background: var(--hover); color: var(--text); }
 .theme-describe { display: flex; flex-direction: column; gap: 6px; }
 .theme-describe textarea { padding: 6px 8px; resize: vertical; }
 .theme-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

@@ -1,26 +1,28 @@
 /* The side pane wrapper (App) sets the width; the pane's splitter is its right edge. */
-.side-pane { display: flex; flex: none; max-width: 50vw; min-width: 200px; min-height: 0; }
+.side-pane { display: flex; flex: none; max-width: 50vw; min-width: 200px; min-height: 0; background: var(--sidebar-bg); }
 .side-pane > .search-panel { flex: 1; min-width: 0; border-right: none; }
 .search-panel { font-size: 13px; color: var(--text); }
 .search-input input { min-width: 0; }
-.search-clear { flex: none; width: 20px; height: 20px; padding: 0; border: none; border-radius: 3px; background: transparent; color: var(--muted); font-size: 12px; line-height: 1; cursor: pointer; }
+.search-clear { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; padding: 0; border: none; border-radius: 3px; background: transparent; color: var(--muted); font-size: 12px; line-height: 1; cursor: pointer; }
 .search-clear:hover { background: var(--hover); color: var(--text); }
-.search-header { padding: 10px 12px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.search-header { display: flex; align-items: center; height: 32px; padding: 0 14px; margin-bottom: 6px; font-size: 14px; font-weight: 600; }
 .search-input { width: auto; margin: 0 12px; }
 .search-scope { display: flex; align-items: center; gap: 6px; margin: 8px 12px 0; color: var(--muted); font-size: 12px; }
 .search-scope select { flex: 1; min-width: 0; }
 .search-summary { margin: 8px 12px 4px; color: var(--muted); font-size: 12px; }
 .search-results { flex: 1; min-height: 0; overflow-y: auto; outline: none; padding-bottom: 8px; }
-.search-group, .search-match { display: flex; align-items: center; gap: 6px; padding: 2px 12px; cursor: pointer; white-space: nowrap; }
-.search-match { padding-left: 30px; }
+.search-group, .search-match { display: flex; align-items: center; gap: 6px; min-height: 26px; margin: 0 6px; padding: 2px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.search-group { font-weight: 600; }
+.search-section, .search-count { font-weight: 400; }
+.search-match { padding-left: 26px; }
 .search-group:hover, .search-match:hover { background: var(--hover); }
 .search-results:focus [aria-selected='true'] { background: var(--selected); outline: 1px solid var(--accent); outline-offset: -1px; }
-.search-chevron { width: 12px; flex: none; color: var(--muted); text-align: center; }
+.search-chevron { display: inline-flex; justify-content: center; width: 12px; flex: none; color: var(--muted); }
 .search-page-title { overflow: hidden; text-overflow: ellipsis; }
 .search-section { overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
-.search-count { margin-left: auto; flex: none; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--panel-2); color: var(--text); font-size: 11px; text-align: center; }
+.search-count { margin-left: auto; flex: none; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--ink-wash); color: var(--text); font-size: 11px; text-align: center; }
 .search-snippet { overflow: hidden; text-overflow: ellipsis; }
-.search-snippet mark { background: rgb(234 92 0 / 0.4); color: inherit; border-radius: 2px; }
+.search-snippet mark { background: var(--find-match); color: inherit; border-radius: 2px; }
 /* The ▸ toggle sits in the left margin, so the fields keep the pane's 12px right edge. */
 .search-inputs { display: flex; align-items: stretch; gap: 2px; margin: 0 12px 0 4px; }
 .search-input-rows { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 6px; }

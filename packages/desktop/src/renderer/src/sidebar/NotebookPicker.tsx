@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { NOTEBOOK_SCOPE } from '@slate/core'
 import type { Library, NotebookEntry } from '../library'
 import { cls } from '../treeUtils'
 import { accessItems, accessTitle } from './accessMenu'
 import { InlineRename } from './InlineRename'
+import { ChevronIcon } from '../toolbarIcons'
 
 interface Props {
   library: Library
@@ -16,13 +17,30 @@ export function NotebookPicker({ library, current, onSelect, onImport }: Props) 
   const [open, setOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [armedDelete, setArmedDelete] = useState(false)
-  const close = () => {
+  const root = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => {
     setOpen(false)
     setArmedDelete(false)
-  }
+  }, [])
+  // As every other menu: Escape or a press anywhere else puts it away.
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (!root.current?.contains(e.target as Node)) close()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('mousedown', onDown, true)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('mousedown', onDown, true)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open, close])
   const notebookAccess = current.doc.accessOf(NOTEBOOK_SCOPE)
   return (
-    <div className="notebook-picker">
+    <div className="notebook-picker" ref={root}>
       {renaming ? (
         <InlineRename
           value={current.doc.name}
@@ -33,7 +51,7 @@ export function NotebookPicker({ library, current, onSelect, onImport }: Props) 
           onCancel={() => setRenaming(false)}
         />
       ) : (
-        <button type="button" className="notebook-current" data-testid="notebook-picker" onClick={() => setOpen((o) => !o)}>
+        <button type="button" className="notebook-current" data-testid="notebook-picker" aria-haspopup="menu" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
           <span
             className="label"
             title={current.doc.name}
@@ -46,7 +64,7 @@ export function NotebookPicker({ library, current, onSelect, onImport }: Props) 
               AI
             </span>
           )}
-          <span className="chevron">▾</span>
+          <span className="chevron"><ChevronIcon /></span>
         </button>
       )}
       {open && (
@@ -102,6 +120,7 @@ export function NotebookPicker({ library, current, onSelect, onImport }: Props) 
           >
             Rename notebook
           </button>
+          <div className="menu-rule" role="separator" />
           {accessItems(current.doc, NOTEBOOK_SCOPE).map((item) =>
             'onSelect' in item ? (
               <button
@@ -119,6 +138,7 @@ export function NotebookPicker({ library, current, onSelect, onImport }: Props) 
               </button>
             ) : null,
           )}
+          <div className="menu-rule" role="separator" />
           <button
             type="button"
             role="menuitem"

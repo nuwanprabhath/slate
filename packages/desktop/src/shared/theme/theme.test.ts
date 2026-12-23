@@ -140,6 +140,13 @@ describe('glass parameters and surfaces', () => {
     for (const k of [...Object.keys(vars), ...Object.keys(folio)]) expect(ALL_THEME_VARS).toContain(k)
   })
 
+  it('gives buttons a fill that shows on the dialog they sit in, in every built-in theme', () => {
+    for (const { spec } of BUILTIN_THEMES) {
+      const vars = themeToCssVars(spec)
+      expect(contrastRatio(rgba(vars['--button-bg']!), rgba(vars['--popover']!)), spec.name).toBeGreaterThan(1.02)
+    }
+  })
+
   it('tells the generator about surfaces and glass', () => {
     const schema = JSON.stringify(THEME_JSON_SCHEMA)
     expect(schema).toContain('surfaces')
@@ -149,9 +156,9 @@ describe('glass parameters and surfaces', () => {
 })
 
 describe('built-in themes', () => {
-  it('has Dark (the default), Light, Glass, Paper and two more', () => {
+  it('has Dark (the default), Light, Glass, Paper and the Folios', () => {
     expect(DEFAULT_THEME_ID).toBe('builtin:dark')
-    expect(BUILTIN_THEMES.map((b) => b.id)).toEqual(['builtin:dark', 'builtin:light', 'builtin:glass', 'builtin:paper', 'builtin:solarized-light', 'builtin:nord', 'builtin:folio', 'builtin:folio-dark'])
+    expect(BUILTIN_THEMES.map((b) => b.id)).toEqual(['builtin:dark', 'builtin:light', 'builtin:glass', 'builtin:paper', 'builtin:solarized-light', 'builtin:nord', 'builtin:folio', 'builtin:folio-dark', 'builtin:folio-classic'])
     expect(builtinTheme('builtin:glass')?.spec.material).toBe('glass')
     expect(builtinTheme('builtin:paper')?.spec.texture).toBe('paper')
   })
@@ -164,17 +171,29 @@ describe('built-in themes', () => {
     expect(glass.glass?.saturation).toBeGreaterThan(1)
   })
 
-  it('gives Paper a paper sidebar and Folio a serif, Inter and a soft sidebar gradient', () => {
+  it('gives Paper a paper sidebar and every Folio a serif and a soft sidebar gradient', () => {
     expect(builtinTheme('builtin:paper')!.spec.surfaces?.sidebar?.texture).toBe('paper')
-    for (const id of ['builtin:folio', 'builtin:folio-dark']) {
+    for (const id of ['builtin:folio', 'builtin:folio-dark', 'builtin:folio-classic']) {
       const folio = builtinTheme(id)!.spec
       expect(folio.font).toBe('source-serif')
-      expect(folio.uiFont).toBe('inter')
       expect(folio.surfaces?.sidebar?.gradient).toBeDefined()
     }
-    expect(builtinTheme('builtin:folio')!.spec.palette.bg).toBe('#faf9f5ff')
-    expect(builtinTheme('builtin:folio')!.spec.palette.accent).toBe('#c15c39ff')
-    expect(builtinTheme('builtin:folio-dark')!.spec.palette.accent).toBe('#d97757ff')
+  })
+
+  it('draws Folio as a light sheet on a darker frame, and keeps the old look as Folio Classic', () => {
+    const folio = builtinTheme('builtin:folio')!.spec
+    expect(folio.palette.accent).toBe('#1f5f4eff')
+    expect(folio.uiFont).toBeUndefined()
+    // The page stands off the frame around it, and the title bar, toolbar and library are one surface.
+    for (const id of ['builtin:folio', 'builtin:folio-dark']) {
+      const { palette } = builtinTheme(id)!.spec
+      expect(palette['sidebar-bg']).toBe(palette['toolbar-bg'])
+      expect(contrastRatio(rgba(palette.page!), rgba(palette['toolbar-bg']!))).toBeGreaterThan(1.1)
+    }
+    const classic = builtinTheme('builtin:folio-classic')!.spec
+    expect(classic.uiFont).toBe('inter')
+    expect(classic.palette.bg).toBe('#faf9f5ff')
+    expect(classic.palette.accent).toBe('#c15c39ff')
   })
 
   for (const b of BUILTIN_THEMES) {

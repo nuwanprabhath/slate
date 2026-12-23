@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { compileQuery, findMatches, findStore, unfoldAt, type FindMatch, type FindOptions, type PageSession } from '@slate/editor'
 import { currentToReplace } from './currentMatch'
+import { CloseIcon } from '../toolbarIcons'
 import './find.css'
 
 /** Quiet time after a page edit before the search re-runs. */
@@ -274,7 +275,7 @@ export function FindBar({ session }: { session: PageSession }) {
             ↓
           </button>
           <button type="button" className="find-button" data-testid="find-close" title="Close (Escape)" aria-label="Close" onClick={() => findBar.close()}>
-            ×
+            <CloseIcon />
           </button>
         </div>
         {replaceOpen && (

@@ -99,3 +99,37 @@ test('notebooks can be created and switched; structure persists', async () => {
 test('the Settings button shows a gear, not a sun', async ({ page }) => {
   await expect(page.getByTestId('activity-settings').locator('svg[data-icon="gear"]')).toBeVisible()
 })
+
+test('the notebook menu closes on Escape and on a press outside it', async ({ page }) => {
+  const button = page.getByTestId('notebook-picker')
+  const item = page.getByTestId('new-notebook')
+  await button.click()
+  await expect(item).toBeVisible()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Escape')
+  await expect(item).toBeHidden()
+  await button.click()
+  await expect(item).toBeVisible()
+  await page.getByTestId('canvas-scroll').click({ position: { x: 400, y: 400 } })
+  await expect(item).toBeHidden()
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('a new section takes a colour its neighbours do not have', async ({ page }) => {
+  await page.getByTestId('add-section').click()
+  await page.keyboard.press('Enter')
+  const rows = page.getByTestId('section-item')
+  await expect(rows).toHaveCount(2)
+  const colours = await rows.evaluateAll((els) => els.map((el) => getComputedStyle(el).getPropertyValue('--section')))
+  expect(new Set(colours).size).toBe(2)
+})
+
+test('the Hide sections button stays in its own column, off the page names', async ({ page }) => {
+  const splitter = page.getByTestId('splitter-sections')
+  await splitter.hover()
+  const collapse = page.getByRole('button', { name: 'Hide sections' })
+  await expect(collapse).toBeVisible()
+  const pageRow = (await page.getByTestId('page-item').first().boundingBox())!
+  const box = (await collapse.boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(pageRow.x)
+})

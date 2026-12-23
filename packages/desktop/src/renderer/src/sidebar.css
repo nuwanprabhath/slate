@@ -1,41 +1,47 @@
-.sidebar { display: flex; flex-direction: column; flex: none; min-height: 0; background: var(--sidebar-bg); border-right: 1px solid var(--border); }
+.sidebar { display: flex; flex-direction: column; flex: none; min-height: 0; background: var(--sidebar-bg); font-size: 13px; }
 /* The columns size the pane, never the notebook's name: a long name (or a wider system font) would otherwise hold
    the pane open past a collapsed column. The name ends in an ellipsis, in full in its tooltip. */
-.notebook-picker { position: relative; padding: 10px 12px; border-bottom: 1px solid var(--border); contain: inline-size; }
-.notebook-current { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: none; color: var(--text); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; text-align: left; }
+.notebook-picker { position: relative; padding: 4px 6px 8px; contain: inline-size; }
+.notebook-current { display: flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 8px; background: none; border: none; border-radius: 6px; color: var(--text); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; text-align: left; }
+.notebook-current:hover, .notebook-current[aria-expanded='true'] { background: var(--hover); }
 .notebook-current .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notebook-menu, .context-menu { position: absolute; z-index: 20; min-width: 220px; padding: 4px; background: var(--popover); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.35); display: flex; flex-direction: column; }
-.notebook-menu { top: 100%; left: 12px; }
+.notebook-menu, .context-menu { position: absolute; z-index: 20; min-width: 220px; padding: 4px; background: var(--popover); border: 1px solid var(--ink-line); border-radius: var(--radius-menu); box-shadow: var(--shadow-menu); font-size: 13px; display: flex; flex-direction: column; }
+.notebook-menu { top: calc(100% - 4px); left: 6px; }
 .context-menu { position: fixed; }
-.notebook-menu button, .context-menu button[role='menuitem'] { background: none; border: none; color: var(--text); font: inherit; text-align: left; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
+.notebook-menu button, .context-menu button[role='menuitem'] { background: none; border: none; color: var(--text); font: inherit; text-align: left; padding: 6px 10px; border-radius: 5px; cursor: pointer; }
 /* A menu with choices keeps a check column, so every label starts at the same edge. */
 .has-checks button.menu-item[role="menuitem"] { position: relative; padding-left: 26px; }
 .has-checks .menu-check { position: absolute; left: 10px; }
 .notebook-menu button:hover, .context-menu button[role='menuitem']:hover { background: var(--hover); }
 .notebook-menu button.selected { background: var(--selected); }
-.notebook-menu hr { border: none; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
+.notebook-menu hr, .menu-rule { border: none; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }
 .danger { color: var(--danger) !important; }
-.swatches { display: flex; gap: 6px; padding: 6px 10px; }
-.swatch { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border); cursor: pointer; padding: 0; }
+.swatches { display: flex; gap: 7px; padding: 6px 10px 8px; }
+.swatch { width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgb(0 0 0 / 0.12); cursor: pointer; padding: 0; }
+.swatch:hover { outline: 2px solid var(--text); outline-offset: 1px; }
 .sidebar-cols { display: flex; flex: 1; min-height: 0; }
-.sidebar-col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
+.sidebar-col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--ink-line); }
 .sidebar-col:last-child { border-right: none; }
-.tree { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; }
+.tree { list-style: none; margin: 0; padding: 2px 0 6px; overflow-y: auto; flex: 1; }
 .tree ul { list-style: none; margin: 0; padding: 0; }
-.tree-row { display: flex; align-items: center; gap: 10px; height: 34px; padding-right: 8px; cursor: pointer; user-select: none; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+/* Rows are inset chips (their margin counts in the column's measured width, Splitter.tsx). */
+.tree-row { display: flex; align-items: center; gap: 9px; height: 30px; margin: 1px 6px; padding-right: 8px; border-radius: 6px; cursor: pointer; user-select: none; }
 .tree-row:hover { background: var(--hover); }
-.tree-row.selected { background: var(--selected); }
-.tree-row.drop-before { border-top-color: var(--accent); }
-.tree-row.drop-after { border-bottom-color: var(--accent); }
+/* The open section is tinted with its own colour; the open page is a chip of the page itself. */
+.tree-row.selected { background: color-mix(in srgb, var(--section, var(--text)) 20%, transparent); }
+.tree-row.page-row.selected { background: var(--page); box-shadow: var(--shadow-chip); }
+.tree-row.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+.tree-row.drop-after { box-shadow: 0 2px 0 var(--accent); }
 .tree-row.drop-inside { outline: 1px solid var(--accent); outline-offset: -1px; }
 .tree-row .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.color-bar { width: 6px; height: 22px; border-radius: 3px; flex: none; }
-.chevron { width: 12px; color: var(--muted); flex: none; }
+.color-bar { width: 4px; height: 16px; border-radius: 2px; flex: none; }
+.chevron { display: inline-grid; place-items: center; width: 12px; color: var(--muted); flex: none; }
 .inline-rename { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--accent); border-radius: 3px; padding: 2px 4px; }
-/* Stacked, so a column of short names stays narrow: the footer needs only its widest button. */
-.sidebar-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border-top: 1px solid var(--border); }
-.sidebar-actions button { white-space: nowrap; background: none; border: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; padding: 4px 0; }
-.sidebar-actions button.secondary { color: var(--muted); font-weight: 400; }
-.page-title { margin: 14px 18px 4px; padding: 2px 6px; font: inherit; font-size: 24px; font-weight: 600; color: var(--text); background: none; border: none; border-radius: 4px; outline: none; max-width: 640px; flex: none; caret-color: var(--accent); }
-.page-title:hover { background: var(--hover); }
+/* One row in both columns, so the two footers share a line. */
+.sidebar-actions { display: flex; align-items: center; gap: 4px; padding: 6px; }
+.sidebar-actions button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; white-space: nowrap; background: none; border: none; border-radius: 6px; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+.sidebar-actions button:hover { background: var(--hover); color: var(--text); }
+.sidebar-actions button.secondary { margin-left: auto; padding: 0 6px; }
+.page-title { margin: 18px 18px 6px; padding: 2px 6px; font: inherit; font-family: var(--font-note); font-size: 27px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.25; color: var(--text); background: none; border: none; border-radius: 4px; outline: none; max-width: 640px; flex: none; caret-color: var(--accent); }
+.page-title:hover:not(:focus) { background: var(--ink-wash); }
 .page-title:focus { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }

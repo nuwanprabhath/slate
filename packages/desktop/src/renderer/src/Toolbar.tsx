@@ -367,7 +367,7 @@ export function Toolbar() {
           </span>
           <span className="tb-group">
             {([1, 2, 3] as const).map((level) => (
-              <span key={level}>{button(`h${level}`, `H${level}`, `Heading ${level}`, is('heading', { level }), run((c) => c.toggleHeading({ level })))}</span>
+              <span key={level}>{button(`h${level}`, <span className="tb-heading">H{level}</span>, `Heading ${level}`, is('heading', { level }), run((c) => c.toggleHeading({ level })))}</span>
             ))}
           </span>
           <span className="tb-group">

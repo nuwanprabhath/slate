@@ -6,12 +6,12 @@ const KEY_STEP = 16
 
 const px = (value: string) => parseFloat(value) || 0
 
-/** Horizontal space an element's padding, gaps and children (except `skip`) take. */
+/** Horizontal space an element's margins, padding, gaps and children (except `skip`) take. */
 function chromeOf(row: HTMLElement, skip?: Element | null): number {
   const style = getComputedStyle(row)
   const kids = Array.from(row.children).filter((c) => c !== skip) as HTMLElement[]
   const gaps = Math.max(0, row.children.length - 1) * px(style.columnGap)
-  return px(style.paddingLeft) + px(style.paddingRight) + gaps + kids.reduce((sum, c) => sum + c.offsetWidth, 0)
+  return px(style.marginLeft) + px(style.marginRight) + px(style.paddingLeft) + px(style.paddingRight) + gaps + kids.reduce((sum, c) => sum + c.offsetWidth, 0)
 }
 
 function measureColumn(root: HTMLElement, ctx: CanvasRenderingContext2D): number {
@@ -27,8 +27,7 @@ function measureColumn(root: HTMLElement, ctx: CanvasRenderingContext2D): number
     rows.push({ text, chrome: chromeOf(row, name) + 1 })
   }
   const actions = root.querySelector<HTMLElement>('.sidebar-actions')
-  // The footer stacks its buttons, so it needs room for the widest one.
-  const footer = actions ? px(getComputedStyle(actions).paddingLeft) * 2 + Math.max(0, ...Array.from(actions.children, (c) => (c as HTMLElement).offsetWidth)) + 1 : 0
+  const footer = actions ? chromeOf(actions) + 1 : 0
   return fitWidth(rows, footer)
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SyncState } from '../../../shared/api'
 import { openSettings } from '../settings/open'
+import { ChevronIcon } from '../toolbarIcons'
 import { isGitHubRemote } from './remoteHost'
 import { withSyncConsent } from './syncConsent'
 import { syncAgeText } from './syncAge'
@@ -145,7 +146,7 @@ export function SyncStatus() {
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setOpen((o) => !o)}
       >
-        ▾
+        <ChevronIcon />
       </button>
       {open && (
         <div className="sync-popover" data-testid="sync-popover" role="dialog" aria-label="Sync">

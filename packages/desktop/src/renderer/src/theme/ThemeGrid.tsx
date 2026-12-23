@@ -1,20 +1,42 @@
 import { useState } from 'react'
 import { DEFAULT_PALETTE, SURFACES, SURFACE_TOKEN, type PaletteToken, type ThemeSpec } from '../../../shared/theme/spec'
+import { CloseIcon, DuplicateIcon, RenameIcon } from '../toolbarIcons'
 
-const SWATCHES: PaletteToken[] = ['bg', 'sidebar-bg', 'toolbar-bg', 'page', 'text', 'accent', 'link']
+/** A surface's look: its gradient where the theme gives the sidebar or toolbar one, else its colour. */
+function surface(spec: ThemeSpec, token: PaletteToken): string {
+  const s = SURFACES.find((n) => SURFACE_TOKEN[n] === token)
+  const g = s === undefined ? undefined : spec.surfaces?.[s]?.gradient
+  return g === undefined ? colour(spec, token) : `linear-gradient(${String(Math.round(g.angle))}deg, ${colour(spec, g.from)}, ${colour(spec, g.to)})`
+}
 
-/** A swatch's look: the surface's gradient where the theme gives the sidebar or toolbar one, else its colour. */
-function swatch(spec: ThemeSpec, token: PaletteToken): string {
-  const colour = (t: PaletteToken): string => spec.palette[t] ?? DEFAULT_PALETTE[t]
-  const surface = SURFACES.find((s) => SURFACE_TOKEN[s] === token)
-  const g = surface === undefined ? undefined : spec.surfaces?.[surface]?.gradient
-  return g === undefined ? colour(token) : `linear-gradient(${String(Math.round(g.angle))}deg, ${colour(g.from)}, ${colour(g.to)})`
+const colour = (spec: ThemeSpec, t: PaletteToken): string => spec.palette[t] ?? DEFAULT_PALETTE[t]
+
+/** The window in miniature: the frame, two library rows with one open, and a page with a title, text and a link. */
+function Preview({ spec }: { spec: ThemeSpec }) {
+  // Colours Slate re-serialised (validate.ts), set as style values.
+  const bar = (token: PaletteToken, width: string, className = 'theme-line') => <span className={className} style={{ background: colour(spec, token), width }} />
+  return (
+    <span className="theme-preview" aria-hidden="true" style={{ backgroundColor: colour(spec, 'bg') }}>
+      <span className="theme-preview-frame" style={{ background: surface(spec, 'toolbar-bg') }}>
+        <span className="theme-preview-side" style={{ background: surface(spec, 'sidebar-bg') }}>
+          {bar('accent', '70%')}
+          {bar('muted', '88%')}
+          {bar('muted', '60%')}
+        </span>
+        <span className="theme-preview-page" style={{ background: `linear-gradient(${colour(spec, 'page')}, ${colour(spec, 'page')}), ${colour(spec, 'bg')}` }}>
+          {bar('text', '52%', 'theme-line title')}
+          {bar('muted', '90%')}
+          {bar('muted', '74%')}
+          {bar('link', '38%')}
+        </span>
+      </span>
+    </span>
+  )
 }
 
 function describe(spec: ThemeSpec): string {
   const parts: string[] = []
   if (spec.material === 'glass') parts.push('Liquid glass')
-  if (spec.surfaces !== undefined) parts.push('Styled sidebar')
   if (spec.texture !== 'none') parts.push(`${spec.texture[0]!.toUpperCase()}${spec.texture.slice(1)} texture`)
   if (spec.effects.some((e) => e.kind === 'gradient-drift')) parts.push('Drift')
   if (spec.effects.some((e) => e.kind === 'grain')) parts.push('Grain')
@@ -27,7 +49,7 @@ export interface ThemeEntry {
   saved: boolean
 }
 
-/** Every theme as a card of swatches; a click applies it. Saved themes can be renamed and deleted, any can be duplicated. */
+/** Every theme as a card with a small picture of the app in it; a click applies it. Saved themes can be renamed and deleted, any can be duplicated. */
 export function ThemeGrid({ all, activeId, onChoose, onDuplicate, onRename, onDelete }: {
   all: ThemeEntry[]
   activeId: string
@@ -42,12 +64,7 @@ export function ThemeGrid({ all, activeId, onChoose, onDuplicate, onRename, onDe
       {all.map((t) => (
         <div key={t.id} className="theme-card-wrap" role="listitem">
           <button type="button" className="theme-card" data-testid="theme-card" data-theme-id={t.id} data-active={t.id === activeId} onClick={() => onChoose(t.id)}>
-            <span className="theme-swatches" aria-hidden="true">
-              {SWATCHES.map((s) => (
-                // A colour Slate re-serialised (validate.ts), set as a style value.
-                <span key={s} className="theme-swatch" data-swatch={s} style={{ background: swatch(t.spec, s) }} />
-              ))}
-            </span>
+            <Preview spec={t.spec} />
             {renaming === t.id ? (
               <input
                 className="theme-rename"
@@ -71,11 +88,11 @@ export function ThemeGrid({ all, activeId, onChoose, onDuplicate, onRename, onDe
             <span className="theme-card-effects">{describe(t.spec)}</span>
           </button>
           <span className="theme-card-actions">
-            <button type="button" data-testid="theme-duplicate" title="Duplicate" aria-label={`Duplicate ${t.spec.name}`} onClick={() => onDuplicate(t)}>⧉</button>
+            <button type="button" data-testid="theme-duplicate" title="Duplicate" aria-label={`Duplicate ${t.spec.name}`} onClick={() => onDuplicate(t)}><DuplicateIcon /></button>
             {t.saved && (
               <>
-                <button type="button" data-testid="theme-rename" title="Rename" aria-label={`Rename ${t.spec.name}`} onClick={() => setRenaming(t.id)}>✎</button>
-                <button type="button" data-testid="theme-delete" title="Delete" aria-label={`Delete ${t.spec.name}`} onClick={() => onDelete(t.id)}>✕</button>
+                <button type="button" data-testid="theme-rename" title="Rename" aria-label={`Rename ${t.spec.name}`} onClick={() => setRenaming(t.id)}><RenameIcon /></button>
+                <button type="button" data-testid="theme-delete" title="Delete" aria-label={`Delete ${t.spec.name}`} onClick={() => onDelete(t.id)}><CloseIcon /></button>
               </>
             )}
           </span>

@@ -1,28 +1,40 @@
-.settings-dialog { width: min(760px, calc(100vw - 32px)); height: min(520px, calc(100vh - 64px)); display: grid; grid-template-columns: 180px minmax(0, 1fr); background: var(--panel); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 13px; overflow: hidden; }
-.settings-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; border-right: 1px solid var(--border); overflow: auto; }
+.settings-dialog { width: min(880px, calc(100vw - 32px)); height: min(640px, calc(100vh - 64px)); display: grid; grid-template-columns: 196px minmax(0, 1fr); background: var(--popover); border: 1px solid var(--ink-line); border-radius: var(--radius-dialog); box-shadow: var(--shadow-dialog); color: var(--text); font-size: 13px; line-height: 1.45; overflow: hidden; }
+/* The window again in small: the list on the frame's tone, the settings on the sheet's. */
+.settings-nav { display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; background: linear-gradient(var(--sidebar-bg), var(--sidebar-bg)), var(--bg); overflow: auto; }
 /* The field look is controls.css's. */
-.settings-search { margin-bottom: 8px; }
-.settings-nav-item { padding: 5px 8px; text-align: left; background: none; color: var(--text); border: none; border-radius: 5px; cursor: pointer; font: inherit; }
+.settings-search { margin-bottom: 10px; }
+.settings-nav-item { display: flex; align-items: center; gap: 9px; flex: none; height: 30px; padding: 0 9px; text-align: left; background: none; color: var(--text); border: none; border-radius: 6px; cursor: pointer; font: inherit; }
+.settings-nav-item svg { flex: none; color: var(--muted); }
 .settings-nav-item:hover { background: var(--hover); }
-.settings-nav-item.active { background: var(--selected); }
+.settings-nav-item.active { background: var(--accent-wash); color: var(--accent); font-weight: 600; }
+.settings-nav-item.active svg { color: inherit; }
 /* The header is a fixed row; only .settings-body scrolls, so the close button never leaves the dialog. */
 .settings-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.settings-header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 12px; background: var(--panel); }
-.settings-header h2 { margin: 0; font-size: 15px; }
-/* 24px hit area; the negative margin keeps the row as tall as the heading so the content does not move. */
-.settings-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -3px 0; padding: 0; background: none; border: none; border-radius: var(--radius-control); color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; }
-.settings-close:hover { background: var(--hover); }
-.settings-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 0 16px 16px; overflow: auto; }
-.settings-blurb { margin: 0; color: var(--muted); }
-.settings-row { display: flex; align-items: flex-start; gap: 8px; }
+.settings-header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 20px 20px 4px 28px; }
+.settings-header h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+/* 28px hit area; the negative margin keeps the row as tall as the heading so the content does not move. */
+.settings-close { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -1px 0; padding: 0; background: none; border: none; border-radius: var(--radius-control); color: var(--muted); cursor: pointer; }
+.settings-close:hover { background: var(--hover); color: var(--text); }
+.settings-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 0 28px 28px; overflow: auto; }
+.settings-blurb { margin: 0 0 4px; color: var(--muted); }
+.settings-row { display: flex; align-items: flex-start; gap: 10px; }
 .settings-row > span { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.settings-row strong, .settings-inline strong { font-weight: 600; }
+.settings-row code { padding: 0 4px; border-radius: 4px; background: var(--ink-wash); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; }
+/* Settings that follow one another are one list, ruled between. */
+.settings-body > .settings-row + .settings-row { padding-top: 16px; border-top: 1px solid var(--border); }
 .settings-inline { display: flex; align-items: center; gap: 8px; }
 .settings-help { color: var(--muted); font-size: 12px; font-weight: normal; }
+/* An on/off setting is a switch: it takes effect as it is flipped, there is no Save to press. */
+:is(.settings-body, .first-run) :where(input[type='checkbox']) { width: 28px; height: 16px; margin: 1px 0 0; border: none; border-radius: 8px; background: color-mix(in srgb, var(--text) 45%, var(--popover)); place-content: center start; }
+:is(.settings-body, .first-run) :where(input[type='checkbox'])::before { content: ''; width: 12px; height: 12px; margin: 0 2px; border: none; border-radius: 50%; background: var(--popover); transform: none; transition: transform 120ms ease-out; }
+:is(.settings-body, .first-run) :where(input[type='checkbox']):checked { background: var(--accent); }
+:is(.settings-body, .first-run) :where(input[type='checkbox']):checked::before { width: 12px; height: 12px; margin: 0 2px; background: var(--accent-contrast); transform: translateX(12px); }
 /* The Sync section reuses the old overlay's form; inside the dialog it drops its own box. */
 .settings-pane .sync-settings { width: auto; max-height: none; padding: 0; background: none; border: none; overflow: visible; }
 
 /* POAM-16: Settings → Security notice while unsandboxed. */
-.security-sandbox-notice { padding: 8px 10px; margin-bottom: 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 4px; }
+.security-sandbox-notice { padding: 8px 10px; margin-bottom: 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; }
 
 /*
  * The layout every section uses: a stack of fields on one left edge, 12px apart. A field is its
@@ -36,13 +48,15 @@
 .settings-path { font-family: var(--font-mono, monospace); font-size: 12px; overflow-wrap: anywhere; }
 .settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .settings-body > p { margin: 0; }
-/* Under a checkbox: on its label's edge (15px box + 8px gap), like CheckboxSetting's help. */
-.settings-indent { margin-left: 23px; }
+/* Under a switch: on its label's edge (28px switch + 10px gap), like CheckboxSetting's help. */
+.settings-indent { margin-left: 38px; }
 
 /* Settings → Security → Post-quantum readiness (PQ-D1): the Cryptographic module's list (.security-module), with room for multi-line values. */
-.pq-readiness dt { flex: 0 0 140px; }
+.pq-readiness dt { flex: 0 0 150px; }
 .pq-readiness dd { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .pq-readiness > div + div { margin-top: 0; }
+/* A row whose value is a button: its label on the button's centre line. */
+.pq-readiness > div:has(.pq-check) > dt { line-height: 28px; }
 .pq-remotes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .pq-remotes li { display: flex; flex-direction: column; }
 .pq-remotes li > span:first-child { color: var(--muted); }

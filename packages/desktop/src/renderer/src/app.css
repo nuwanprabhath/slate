@@ -1,7 +1,7 @@
 /* The Dark theme's tokens (shared/theme/spec.ts DEFAULT_PALETTE); applyTheme overrides every one. */
 :root {
   color-scheme: dark;
-  --radius-control: 5px;
+  --radius-control: 6px;
   --bg: #1e1e1e;
   --page: #1e1e1e;
   --panel: #252526;
@@ -32,11 +32,21 @@
   --code-comment: #7f848e;
   --code-title: #82aaff;
   --control-bg: #2d2d2d;
+  --button-bg: #383838;
   --control-border: #7a7a7a;
-  --radius-control: 5px;
   /* applyTheme replaces both from shared/theme/fonts.ts; every piece of chrome reads --font-ui. */
   --font-ui: system-ui, -apple-system, 'Segoe UI', Ubuntu, sans-serif;
   --font-note: var(--font-ui);
+  /* Washes of the text colour, so a pressed or resting fill reads the same on any theme's surface. */
+  --ink-wash: color-mix(in srgb, var(--text) 6%, transparent);
+  --ink-line: color-mix(in srgb, var(--text) 13%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent) 15%, transparent);
+  /* One light from above for everything that floats: a contact edge and a soft fall-off. */
+  --shadow-chip: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent), 0 1px 2px rgb(0 0 0 / 0.1);
+  --shadow-menu: 0 1px 2px rgb(0 0 0 / 0.1), 0 8px 24px -4px rgb(0 0 0 / 0.22);
+  --shadow-dialog: 0 2px 6px rgb(0 0 0 / 0.1), 0 24px 64px -12px rgb(0 0 0 / 0.38);
+  --radius-menu: 9px;
+  --radius-dialog: 12px;
   font-family: var(--font-ui);
   font-size: 14px;
 }
@@ -45,5 +55,9 @@ html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); overflow: hidden; }
 .app { display: flex; height: 100%; }
 .app-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.page-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* The page is a sheet lying on the frame (title bar, toolbar, library): the frame is one surface with
+   no lines across it, and the sheet's own edge and corner are what separate the two. */
+.app-main { background: var(--toolbar-bg); }
+/* The sheet's edge is a shadow, not a border: a border moved the canvas a pixel off the pointer. */
+.page-view { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; box-shadow: 0 0 0 1px var(--ink-line); border-top-left-radius: 10px; }
 .app-loading, .empty { padding: 24px; color: var(--muted); }

@@ -95,23 +95,23 @@ export const BUILTIN_THEMES: BuiltinTheme[] = [
     }),
   },
   {
-    // An editorial look: warm ivory, hairline borders, a clay accent and a text serif.
+    // A bright sheet on a stone desk: the frame (title bar, toolbar, library) is one mid tone, the page
+    // near white, so the page is what the eye lands on. Pine ink for actions, blue ink for links, and
+    // marigold, a highlighter's colour, for what was found.
     id: 'builtin:folio',
     spec: theme({
       name: 'Folio',
       texture: 'vellum',
       font: 'source-serif',
-      uiFont: 'inter',
-      surfaces: { sidebar: { gradient: { from: 'sidebar-bg', to: 'bg', angle: 180 } } },
+      surfaces: { sidebar: { gradient: { from: 'sidebar-bg', to: 'panel-2', angle: 180 } } },
       palette: {
-        'bg': '#faf9f5ff', 'page': '#faf9f5ff', 'panel': '#f0eee6ff', 'panel-2': '#e8e6dcff',
-        'toolbar-bg': '#faf9f5ff', 'sidebar-bg': '#f3f1eaff', 'popover': '#ffffffff', 'overlay': '#14141333',
-        'box-border': '#e8e6dcff', 'border': '#e8e6dcff', 'text': '#141413ff', 'muted': '#5e5d59ff',
-        // Clay a shade deeper than Folio Dark's, so it still reads at 3:1 on ivory.
-        'accent': '#c15c39ff', 'accent-contrast': '#0a0a09ff', 'link': '#a8482bff', 'selection': '#d9775740',
-        'hover': '#efede5ff', 'selected': '#e8e6dcff', 'danger': '#b3361fff', 'warning': '#8a6200ff', 'control-bg': '#faf9f5ff', 'control-border': '#8a877dff',
-        'find-match': '#d9775759', 'find-current': '#d97757b3', 'scrollbar-thumb': '#14141326',
-        'code-keyword': '#8a3f9eff', 'code-string': '#4f6b1fff', 'code-number': '#a8482bff', 'code-comment': '#6f6d66ff', 'code-title': '#2f5f8aff',
+        'bg': '#fffdf9ff', 'page': '#fffdf9ff', 'panel': '#f6f3ecff', 'panel-2': '#e2ddd0ff',
+        'toolbar-bg': '#e9e5dbff', 'sidebar-bg': '#e9e5dbff', 'popover': '#ffffffff', 'overlay': '#1d211e4d',
+        'box-border': '#d6d1c4ff', 'border': '#d6d1c4ff', 'text': '#1d211eff', 'muted': '#5c605aff',
+        'accent': '#1f5f4eff', 'accent-contrast': '#ffffffff', 'link': '#1b5688ff', 'selection': '#1f5f4e33',
+        'hover': '#1d211e0f', 'selected': '#1d211e1c', 'danger': '#ad2f1dff', 'warning': '#8a5a00ff', 'control-bg': '#ffffffff', 'control-border': '#87847aff',
+        'find-match': '#f3c04b66', 'find-current': '#f0a92bcc', 'scrollbar-thumb': '#1d211e33',
+        'code-keyword': '#7c3f94ff', 'code-string': '#3f6b2aff', 'code-number': '#a34a14ff', 'code-comment': '#696f69ff', 'code-title': '#1b5688ff',
       },
     }),
   },
@@ -121,16 +121,36 @@ export const BUILTIN_THEMES: BuiltinTheme[] = [
       name: 'Folio Dark',
       texture: 'vellum',
       font: 'source-serif',
+      surfaces: { sidebar: { gradient: { from: 'sidebar-bg', to: 'toolbar-bg', angle: 180 } } },
+      palette: {
+        'bg': '#212322ff', 'page': '#212322ff', 'panel': '#282b29ff', 'panel-2': '#333735ff',
+        'toolbar-bg': '#151817ff', 'sidebar-bg': '#151817ff', 'popover': '#272a28ff', 'overlay': '#00000080',
+        'box-border': '#3a413dff', 'border': '#343b37ff', 'text': '#ecefebff', 'muted': '#a0a8a2ff',
+        'accent': '#7cc7a9ff', 'accent-contrast': '#0c1a14ff', 'link': '#93bfeaff', 'selection': '#7cc7a940',
+        'hover': '#ecefeb12', 'selected': '#ecefeb21', 'danger': '#f08d78ff', 'warning': '#dfb052ff', 'control-bg': '#181c1aff', 'control-border': '#7f8882ff',
+        'find-match': '#f3c04b4d', 'find-current': '#e09a2499', 'scrollbar-thumb': '#ecefeb33',
+        'code-keyword': '#cfa3e0ff', 'code-string': '#b4d08aff', 'code-number': '#eaa57eff', 'code-comment': '#939b95ff', 'code-title': '#93bfeaff',
+      },
+    }),
+  },
+  {
+    // Folio as it was up to 0.9.3 (ivory, clay, Inter), for anyone who prefers it to the redrawn one.
+    id: 'builtin:folio-classic',
+    spec: theme({
+      name: 'Folio Classic',
+      texture: 'vellum',
+      font: 'source-serif',
       uiFont: 'inter',
       surfaces: { sidebar: { gradient: { from: 'sidebar-bg', to: 'bg', angle: 180 } } },
       palette: {
-        'bg': '#262624ff', 'page': '#262624ff', 'panel': '#30302eff', 'panel-2': '#3a3a37ff',
-        'toolbar-bg': '#262624ff', 'sidebar-bg': '#1f1e1dff', 'popover': '#30302eff', 'overlay': '#00000066',
-        'box-border': '#3e3e3aff', 'border': '#3e3e3aff', 'text': '#faf9f5ff', 'muted': '#a6a39aff',
-        'accent': '#d97757ff', 'accent-contrast': '#141413ff', 'link': '#e8a085ff', 'selection': '#d977574d',
-        'hover': '#34342fff', 'selected': '#3d3c37ff', 'danger': '#ec8a74ff', 'warning': '#d9ad55ff', 'control-bg': '#3a3a37ff', 'control-border': '#86837aff',
-        'find-match': '#d9775766', 'find-current': '#d97757cc', 'scrollbar-thumb': '#faf9f533',
-        'code-keyword': '#d0a1e0ff', 'code-string': '#b5cf86ff', 'code-number': '#eba183ff', 'code-comment': '#9a978dff', 'code-title': '#8fb8e0ff',
+        'bg': '#faf9f5ff', 'page': '#faf9f5ff', 'panel': '#f0eee6ff', 'panel-2': '#e8e6dcff',
+        'toolbar-bg': '#faf9f5ff', 'sidebar-bg': '#f3f1eaff', 'popover': '#ffffffff', 'overlay': '#14141333',
+        'box-border': '#e8e6dcff', 'border': '#e8e6dcff', 'text': '#141413ff', 'muted': '#5e5d59ff',
+        // Deep enough to read at 3:1 on ivory.
+        'accent': '#c15c39ff', 'accent-contrast': '#0a0a09ff', 'link': '#a8482bff', 'selection': '#d9775740',
+        'hover': '#efede5ff', 'selected': '#e8e6dcff', 'danger': '#b3361fff', 'warning': '#8a6200ff', 'control-bg': '#faf9f5ff', 'control-border': '#8a877dff',
+        'find-match': '#d9775759', 'find-current': '#d97757b3', 'scrollbar-thumb': '#14141326',
+        'code-keyword': '#8a3f9eff', 'code-string': '#4f6b1fff', 'code-number': '#a8482bff', 'code-comment': '#6f6d66ff', 'code-title': '#2f5f8aff',
       },
     }),
   },

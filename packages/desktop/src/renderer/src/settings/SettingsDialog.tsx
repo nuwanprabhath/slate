@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { Settings } from '../../../shared/api'
 import { SECTIONS } from './registry'
 import { filterSections } from './search'
+import { SectionIcon } from './sectionIcons'
+import { CloseIcon } from '../toolbarIcons'
 import './settings.css'
 
 interface Props {
@@ -58,6 +60,7 @@ export function SettingsDialog({ settings, section, onClose, onShowConnectAgents
               aria-current={s.id === active?.id ? 'page' : undefined}
               onClick={() => setActiveId(s.id)}
             >
+              <SectionIcon id={s.id} />
               {s.label}
             </button>
           ))}
@@ -67,7 +70,7 @@ export function SettingsDialog({ settings, section, onClose, onShowConnectAgents
           <header className="settings-header">
             <h2 data-testid="settings-heading">{active?.label ?? 'Settings'}</h2>
             <button type="button" className="settings-close" data-testid="settings-close" aria-label="Close" onClick={onClose}>
-              ✕
+              <CloseIcon />
             </button>
           </header>
           <div className="settings-body" data-testid="settings-body">

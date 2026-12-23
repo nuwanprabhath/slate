@@ -6,6 +6,30 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Folio Classic: the Folio of 0.9.3 and before, for anyone who prefers it to the new one.
+
+### Changed
+
+- Folio and Folio Dark are redrawn. The page is a sheet of paper on a darker frame, where the title bar, toolbar and
+  library are one surface with no lines across it. The accent is pine green, links are ink blue, and the app's own text
+  uses your system's font.
+- The library: the open section is tinted with its own colour, the open page is drawn as a piece of the page, and adding
+  a section, group or page takes one row at the bottom. A new section takes a colour its neighbours do not have.
+- The toolbar no longer fades to near nothing when no box is being edited, and its icons are drawn in one ink.
+- Settings has an icon for each section, switches in place of checkboxes, and clearer groups. Each theme is shown as a
+  small drawing of the app.
+- Boxes have a dotted grip and the privacy lock inside one bar. A private box is tinted amber.
+- Menus, dialogs, banners, the find bar and the lock screen share one set of corners, shadows and icons.
+
+### Fixed
+
+- The button that hides the sections covered the page names beside it. It now stays in its own column.
+- The notebook menu stayed open on Escape and on a click elsewhere.
+- In Liquid Glass, the page covered part of a section's or page's right-click menu.
+- The find bar was cut off at its left edge in a narrow window.
+
 ## [0.9.3] - 2026-12-09
 
 A fix for a device that could miss which notebook to open while joining encrypted notes, a correction to the README's SSH key advice, and Dependabot's updates (#25, #26).

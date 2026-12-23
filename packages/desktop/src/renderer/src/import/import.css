@@ -1,6 +1,6 @@
 /* OneNote import overlay */
-.import-backdrop { position: fixed; inset: 0; z-index: 30; background: var(--overlay); display: grid; place-items: center; }
-.import-dialog { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--popover); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; font-size: 13px; }
+.import-backdrop { position: fixed; inset: 0; z-index: 1000; background: var(--overlay); display: grid; place-items: center; }
+.import-dialog { width: min(560px, calc(100vw - 32px)); max-height: 80vh; overflow: auto; background: var(--popover); color: var(--text); border: 1px solid var(--ink-line); border-radius: var(--radius-dialog); box-shadow: var(--shadow-dialog); padding: 18px 22px; font-size: 13px; }
 .import-dialog header { display: flex; align-items: center; justify-content: space-between; }
 .import-dialog h2 { margin: 0; font-size: 16px; }
 .import-dialog h3 { margin: 14px 0 6px; font-size: 13px; }
@@ -16,12 +16,14 @@
 .import-client-id { display: flex; gap: 8px; }
 .import-client-id input { flex: 1; font: 13px ui-monospace, Menlo, Consolas, monospace; padding: 5px 8px; }
 .import-tree, .import-tree ul { list-style: none; margin: 0; padding: 0; }
-.import-tree { border: 1px solid var(--border); border-radius: 4px; max-height: 40vh; overflow: auto; padding: 4px 0; }
+.import-tree { border: 1px solid var(--border); border-radius: var(--radius-control); max-height: 40vh; overflow: auto; padding: 4px 0; }
 .import-tree-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; user-select: none; }
 .import-tree-row:hover { background: var(--hover); }
-.import-check { width: 12px; height: 12px; border: 1px solid var(--muted); border-radius: 2px; flex: none; }
+/* Drawn as controls.css draws a real checkbox: the row is the control, this is its mark. */
+.import-check { display: inline-grid; place-content: center; width: 16px; height: 16px; background: var(--control-bg); border: 1px solid var(--control-border); border-radius: 4px; flex: none; }
 .import-check.is-true { background: var(--accent); border-color: var(--accent); }
-.import-check.is-mixed { background: linear-gradient(var(--accent), var(--accent)) center / 6px 2px no-repeat; border-color: var(--accent); }
+.import-check.is-true::before { content: ''; width: 4px; height: 8px; margin-top: -2px; border: solid var(--accent-contrast); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.import-check.is-mixed { background: linear-gradient(var(--accent), var(--accent)) center / 8px 2px no-repeat, var(--control-bg); border-color: var(--accent); }
 .import-dialog progress { width: 100%; }
 .import-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .import-failed, .import-lossy { padding-left: 18px; margin: 0; }

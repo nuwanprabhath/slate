@@ -214,11 +214,11 @@ function BoxImpl({ box, session, scrollRoot, autoFocus, onFocus: onFocusBox, con
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => session.page.updateBox(box.id, { private: !box.private })}
         >
-          {/* Open: the shackle is lifted and swung right, so the gap reads as unlocked at a glance. */}
-          <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true">
-            <rect x="2" y="6.5" width="8" height="6" rx="1" fill="currentColor" />
+          {/* Open: the shackle is lifted off its right side, so the gap reads as unlocked at a glance. */}
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <rect x="2.75" y="6" width="8.5" height="6" rx="1.4" fill="currentColor" />
             <path
-              d={box.private ? 'M3.75 6.5V4.5a2.25 2.25 0 0 1 4.5 0v2' : 'M8.25 4V2.75a2.25 2.25 0 0 1 4.5 0V5'}
+              d={box.private ? 'M4.75 6V4.25a2.25 2.25 0 0 1 4.5 0V6' : 'M4.75 6V3.75a2.25 2.25 0 0 1 4.4-.65'}
               fill="none"
               stroke="currentColor"
               strokeWidth="1.4"
