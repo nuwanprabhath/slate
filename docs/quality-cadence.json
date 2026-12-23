@@ -27,8 +27,8 @@
         "days": 30
       },
       "last": {
-        "commit": "bbb4e5ad8491dd4b012742cbc6782a7257255fd2",
-        "at": "2026-12-03T12:28:10.569Z"
+        "commit": "5dd1c72cc73de11ee383c4706bfcb586d9d6b09d",
+        "at": "2026-12-23T12:56:23.812Z"
       }
     },
     "prune-tests": {
