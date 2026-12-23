@@ -42,6 +42,7 @@
 .sidebar-actions button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; white-space: nowrap; background: none; border: none; border-radius: 6px; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
 .sidebar-actions button:hover { background: var(--hover); color: var(--text); }
 .sidebar-actions button.secondary { margin-left: auto; padding: 0 6px; }
-.page-title { margin: 18px 18px 6px; padding: 2px 6px; font: inherit; font-family: var(--font-note); font-size: 27px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.25; color: var(--text); background: none; border: none; border-radius: 4px; outline: none; max-width: 640px; flex: none; caret-color: var(--accent); }
+/* A whole-pixel line: a fraction puts the canvas under it off the pixel grid, and boxes a pixel off the pointer. */
+.page-title { margin: 18px 18px 6px; padding: 2px 6px; font: inherit; font-family: var(--font-note); font-size: 27px; font-weight: 600; letter-spacing: -0.012em; line-height: 34px; color: var(--text); background: none; border: none; border-radius: 4px; outline: none; max-width: 640px; flex: none; caret-color: var(--accent); }
 .page-title:hover:not(:focus) { background: var(--ink-wash); }
 .page-title:focus { background: color-mix(in srgb, var(--accent) 10%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }

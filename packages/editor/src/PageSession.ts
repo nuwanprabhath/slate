@@ -28,6 +28,9 @@ const UNDO_MERGE_MS = 500
 /** Quiet time after the last height report before an imported page is settled, so the first burst of reports is one settle. */
 const SETTLE_DEBOUNCE_MS = 150
 
+/** The pages already looked through for stored OneNote field codes, per store. */
+const fieldLinksChecked = new WeakMap<DocPersistence, Set<string>>()
+
 /** One open page: its Loro doc, page-wide undo, persistence and auto-push. */
 export class PageSession {
   readonly page: PageDoc
@@ -81,8 +84,12 @@ export class PageSession {
   static async open(pageId: string, persistence: DocPersistence): Promise<PageSession> {
     const session = new PageSession(pageId, PageDoc.fromUpdates(await persistence.load(pageDocId(pageId))), persistence)
     // Pages imported before field codes were converted still hold them as text. After the
-    // constructor, so the repair is saved; sys:*, so undo does not bring the codes back.
-    repairFieldLinks(session.page, 'sys:field-links')
+    // constructor, so the repair is saved; sys:*, so undo does not bring the codes back. Once per page and
+    // run: the scan takes a handle per box, 5 ms on a 200-box page, and coming back finds nothing new.
+    const checked = fieldLinksChecked.get(persistence) ?? new Set<string>()
+    fieldLinksChecked.set(persistence, checked)
+    if (!checked.has(pageId)) repairFieldLinks(session.page, 'sys:field-links')
+    checked.add(pageId)
     return session
   }
 

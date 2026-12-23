@@ -58,6 +58,6 @@ body { background: var(--bg); color: var(--text); overflow: hidden; }
 /* The page is a sheet lying on the frame (title bar, toolbar, library): the frame is one surface with
    no lines across it, and the sheet's own edge and corner are what separate the two. */
 .app-main { background: var(--toolbar-bg); }
-/* The sheet's edge is a shadow, not a border: a border moved the canvas a pixel off the pointer. */
+/* The sheet's edge is a shadow, so it takes no room from the page. */
 .page-view { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; box-shadow: 0 0 0 1px var(--ink-line); border-top-left-radius: 10px; }
 .app-loading, .empty { padding: 24px; color: var(--muted); }

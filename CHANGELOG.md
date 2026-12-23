@@ -25,6 +25,10 @@ All notable changes to Slate are recorded here. The format follows
 
 ### Fixed
 
+- Re-arrange boxes left a box's handle bar over the text of the box above, and measured boxes with empty lines short
+  while they were off screen. It now clears both, and lines up boxes in a column whose left edges are slightly off.
+- OneNote links that showed as `HYPERLINK "…"` after an odd character are links now, on import and on paste. Pages
+  imported earlier are put right when you open them.
 - The button that hides the sections covered the page names beside it. It now stays in its own column.
 - The notebook menu stayed open on Escape and on a click elsewhere.
 - In Liquid Glass, the page covered part of a section's or page's right-click menu.
