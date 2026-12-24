@@ -289,7 +289,7 @@ describe('release gate (review F4)', () => {
     for (const job of ['seal', 'wait']) expect(mac.get(job), job).not.toMatch(/\b(npx|npm (ci|run|install|test))\b/)
     // Checked before the candidate reports the hashes its seal records.
     const wait = mac.get('wait')!
-    expect(wait.indexOf('mac-half.mjs check packages half/mac-half.json "$GITHUB_SHA" "$RUN_ID" >> "$GITHUB_OUTPUT"')).toBeGreaterThan(wait.lastIndexOf('actions/download-artifact@'))
+    expect(wait.indexOf('mac-half.mjs check mac-packages half/mac-half.json "$GITHUB_SHA" "$RUN_ID" >> "$GITHUB_OUTPUT"')).toBeGreaterThan(wait.lastIndexOf('actions/download-artifact@'))
   })
 
   it("what the maintainer's Mac built is taken in only for a candidate, by a job that installs nothing and checks the signature", () => {

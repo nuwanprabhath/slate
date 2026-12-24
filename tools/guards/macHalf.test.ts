@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -194,5 +194,59 @@ describe('what the maintainer’s Mac runs', () => {
   it('has neither the tokens nor the settings of the shell that started it', () => {
     const env = cleanEnv({ HOME: '/h', PATH: '/bin', GH_TOKEN: 'x', GIT_DIR: '/r/.git', CLAUDECODE: '1', NODE_OPTIONS: '--require x' }) as Record<string, string>
     expect(Object.keys(env).sort()).toEqual(['CI', 'CSC_IDENTITY_AUTO_DISCOVERY', 'HOME', 'LANG', 'PATH', 'SHELL'])
+  })
+})
+
+// The first trial release failed here: the packages were put in packages/, which the checkout has.
+describe('the workflows’ own commands, run in a checkout', () => {
+  const root = join(__dirname, '../..')
+  const macFiles = { 'Slate-1.2.3-mac-arm64.dmg': 'd', 'Slate-1.2.3-mac-arm64.zip': 'z', 'Slate-1.2.3-mac-arm64.dmg.blockmap': 'b', 'Slate-1.2.3-mac-arm64.zip.blockmap': 'c', 'latest-mac.yml': 'y' }
+  const macReports = { 'vitest-unit-mac.json': '{}' }
+  const hashes = (of: Record<string, string>) => Object.fromEntries(Object.entries(of).map(([n, text]) => [n, createHash('sha256').update(text).digest('hex')]))
+  /** The folder an upload or download step of `workflow` names, by the artifact it is for. */
+  const folder = (workflow: string, artifact: string) => new RegExp(`name: ${artifact}\\n(?: {10}.*\\n)*? {10}path: ([\\w-]+)`).exec(read(`.github/workflows/${workflow}`))![1]!
+
+  /** The top folders of the repository and the scripts, with a key of ours as the lead's and a `gh` that serves the draft. */
+  const checkout = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slate-mac-half-'))
+    const tracked = execFileSync('git', ['ls-tree', '-d', '--name-only', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim().split('\n')
+    for (const d of tracked) mkdirSync(join(dir, d, 'something'), { recursive: true })
+    for (const d of ['scripts', 'tools/eslint-rules']) cpSync(join(root, d), join(dir, d), { recursive: true })
+    mkdirSync(join(dir, 'tools/guards'), { recursive: true })
+    writeFileSync(join(dir, 'tools/guards/unlock-key.pub'), publicKey)
+    const all = Object.entries({ ...macFiles, ...macReports })
+    mkdirSync(join(dir, '.bin'))
+    mkdirSync(join(dir, '.assets'))
+    all.forEach(([, text], i) => writeFileSync(join(dir, '.assets', String(i)), text))
+    writeFileSync(join(dir, '.assets/list'), JSON.stringify([{ draft: true, tag_name: `mac-build-${SHA}`, assets: all.map(([name], id) => ({ id, name })) }]))
+    writeFileSync(join(dir, '.bin/gh'), `#!/bin/sh\nfor last; do :; done\ncase "$last" in */assets/*) cat '${dir}/.assets/'"\${last##*/}";; *) cat '${dir}/.assets/list';; esac\n`)
+    chmodSync(join(dir, '.bin/gh'), 0o755)
+    const run = (args: string[], env: Record<string, string> = {}) =>
+      execFileSync(process.execPath, ['scripts/ci/mac-half.mjs', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: `${join(dir, '.bin')}:${process.env.PATH ?? ''}`, GITHUB_REPOSITORY: REPO, GITHUB_RUN_ID: '7', ...env } })
+    return { dir, run }
+  }
+
+  it("takes in the maintainer's build, and hands on exactly those files", async () => {
+    const { dir, run } = checkout()
+    try {
+      const record = macRecord({ repository: REPO, commit: SHA, version: '1.2.3', files: hashes(macFiles), reports: hashes(macReports) }) as string
+      const approval = ((await approveBuilder({ repository: REPO, commit: SHA, version: '1.2.3' }, (m: string) => Promise.resolve(signed(m)))) as (r: string) => string)(record)
+      expect(run(['accept', SHA, '1.2.3'], { RECORD: record, APPROVAL: approval })).toContain('5 files are what the maintainer signed')
+      const uploaded = join(dir, folder('mac-local.yml', 'release-darwin-arm64'))
+      // The waiting job, in a checkout of its own: the artifact lands where its download step says.
+      const waiting = checkout()
+      try {
+        const into = folder('mac.yml', 'release-darwin-arm64')
+        cpSync(uploaded, join(waiting.dir, into), { recursive: true })
+        const line = waiting.run(['check', into, join(dir, 'mac-half.json'), SHA, '7'])
+        expect(JSON.parse(line.replace('files=', ''))).toEqual(hashes(macFiles))
+        writeFileSync(join(waiting.dir, into, 'latest-mac.yml'), 'other')
+        expect(() => waiting.run(['check', into, join(dir, 'mac-half.json'), SHA, '7'])).toThrow(/latest-mac\.yml is not what was recorded/)
+      } finally {
+        rmSync(waiting.dir, { recursive: true, force: true })
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

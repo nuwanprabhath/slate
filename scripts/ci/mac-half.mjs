@@ -3,8 +3,8 @@
 // Made by GitHub's Macs (mac.yml) or by the maintainer's (scripts/mac-local.mjs, taken in by mac-local.yml).
 //
 //   seal <out>                       write what the packaging job reported (FILES) as the half's manifest
-//   accept <commit> <version>        check the signed RECORD, download the draft's files, write packages/, test-reports/
-//                                    and mac-half.json
+//   accept <commit> <version>        check the signed RECORD, download the draft's files, write mac-packages/,
+//                                    test-reports/ and mac-half.json
 //   wait <commit> <version>          print `run-id=<id>` once a run has passed the half; fail when its checks failed
 //   check <dir> <manifest> <commit> <run id>
 //                                    print `files=<json>`, or refuse files that are not the ones that run sealed
@@ -22,6 +22,8 @@ import { runVerdict } from '../release.mjs'
 const PART = 'darwin-arm64'
 export const GITHUB_MACS = 'mac.yml'
 export const LOCAL_MAC = 'mac-local.yml'
+/** Where the workflows put the packages. The checkout has a packages/ of its own. */
+export const PACKAGES = 'mac-packages'
 /** The name of the job that waits, as GitHub shows it: release.mjs starts it again when it gave up. */
 export const WAIT_JOB = 'The first Mac to pass'
 const PUBLIC_KEY = fileURLToPath(new URL('../../tools/guards/unlock-key.pub', import.meta.url))
@@ -133,7 +135,7 @@ function accept({ text, approval, repository, commit, version }) {
   const record = readRecord({ text, approval, publicKey: readFileSync(PUBLIC_KEY, 'utf8'), repository, commit, version })
   const draft = drafts(repository).find((r) => r.tag_name === draftTag(commit))
   if (draft === undefined) throw new Error(`no draft release ${draftTag(commit)}`)
-  for (const [dir, wanted] of [['packages', record.files], ['test-reports', record.reports]]) {
+  for (const [dir, wanted] of [[PACKAGES, record.files], ['test-reports', record.reports]]) {
     mkdirSync(dir)
     for (const name of Object.keys(wanted)) {
       const asset = draft.assets.find((a) => a.name === name)
