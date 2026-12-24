@@ -1,6 +1,7 @@
 import { test as base, _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
-import { appendFileSync, mkdtempSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
@@ -28,6 +29,17 @@ function watchPolicyViolations(app: ElectronApplication): void {
   app.on('window', watch)
 }
 
+/**
+ * The temp folder of the app on `userData`, its own: a starting Slate, and one that encrypts its notes, remove every import
+ * folder they find in theirs, so apps side by side would take each other's. A relaunch, and slate-mcp, find the same one.
+ */
+export function appTmpDir(userData: string): string {
+  // Short: a socket in it must fit the 103 bytes macOS allows (mcpSocketPath).
+  const dir = join(tmpdir(), createHash('sha256').update(userData).digest('hex').slice(0, 8))
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
 /** `switches` go on the app's real command line (e.g. `--no-sandbox` for the POAM-16 notice). */
 export async function launchApp(userData: string, env: Record<string, string> = {}, switches: string[] = []): Promise<{ app: ElectronApplication; page: Page }> {
   // ELECTRON_RUN_AS_NODE (set for `npm run test:main`, or inherited from a parent shell) would make
@@ -38,7 +50,7 @@ export async function launchApp(userData: string, env: Record<string, string> = 
     // every child: the app under test must run sandboxed, as it does for users (T-ZERO-06).
     chromiumSandbox: true,
     args: [join(__dirname, '..', 'out', 'main', 'index.js'), ...NO_WINDOW_RESTORE, ...switches],
-    env: { ...(inherited as Record<string, string>), ...env, SLATE_E2E: '1', SLATE_USER_DATA: userData },
+    env: { ...(inherited as Record<string, string>), TMPDIR: appTmpDir(userData), ...env, SLATE_E2E: '1', SLATE_USER_DATA: userData },
   })
   watchPolicyViolations(app)
   const page = await app.firstWindow()

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, copyFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, copyFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeFakeConverter } from '../../importer/test/fakeOne2html'
@@ -25,6 +25,32 @@ function runCli(args: string[]): { code: number | null; stdout: string; stderr: 
   })
   return { code: res.status, stdout: res.stdout, stderr: res.stderr }
 }
+
+// A starting Slate removes the import folders a crashed one left in its temp folder; the apps of a run must not share one.
+test('an import is untouched by another test app that starts meanwhile', async () => {
+  test.setTimeout(120_000)
+  const own = mkdtempSync(join(tmpdir(), 'slate-e2e-slow-'))
+  const [started, go, slow] = ['started', 'go', 'slow-one2html'].map((f) => join(own, f)) as [string, string, string]
+  // It waits with its pages written: a folder that goes then is what the import cannot read.
+  writeFileSync(slow, `#!/bin/sh\n'${writeFakeConverter(own)}' "$@"\ntouch '${started}'\nwhile [ ! -e '${go}' ]; do sleep 0.1; done\n`)
+  chmodSync(slow, 0o755)
+  const importing = await launchApp(mkdtempSync(join(tmpdir(), 'slate-e2e-')), { SLATE_ONE2HTML: slow, SLATE_E2E_BACKUP_PATH: backupDir })
+  try {
+    await expect(importing.page.getByTestId('canvas')).toBeVisible({ timeout: 15_000 })
+    await clickMenu(importing.app, 'import-onenote-backup')
+    const dialog = importing.page.getByTestId('import-dialog')
+    await dialog.getByTestId('import-start').click()
+    await expect.poll(() => existsSync(started), { timeout: 15_000 }).toBe(true)
+    const other = await launchApp(mkdtempSync(join(tmpdir(), 'slate-e2e-')))
+    await expect(other.page.getByTestId('canvas')).toBeVisible({ timeout: 15_000 })
+    await other.app.close()
+    writeFileSync(go, '')
+    await expect(dialog.getByTestId('import-counts')).toContainText('1 imported', { timeout: 60_000 })
+  } finally {
+    writeFileSync(go, '')
+    await importing.app.close()
+  }
+})
 
 test('imports a OneNote backup folder through File → Import from OneNote backup', async () => {
   // An import on a loaded machine can take most of a minute; the waits below say what each step needs.
