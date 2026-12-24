@@ -14,6 +14,7 @@ A fix for a window that could stay hidden, and Dependabot's updates (#32, #33).
 
 - A window whose first frame is never announced is shown a second after its page has loaded, instead of staying hidden.
 - Quitting Slate while it is locked no longer takes three seconds.
+- Replace sync history starts again by itself when another device syncs at that moment, instead of asking to try again.
 
 ### Changed
 
