@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { cacheKey, INPUTS } from '../../../scripts/ci/native-cache-key.mjs'
 import type { Manifest, WorkflowRun } from '../../../scripts/release-artifacts.mjs'
 import { findRun, hashFiles, isReleasable, manifest, problems } from '../../../scripts/release-artifacts.mjs'
-import type { Facts, Job, Run } from '../../../scripts/release.mjs'
-import { confirmed, follow, MAX_REQUEUES, missingAssets, newestHeading, refusals, runVerdict } from '../../../scripts/release.mjs'
+import type { Facts, Here, Job, MacState, Run } from '../../../scripts/release.mjs'
+import { confirmed, follow, followMac, macNext, MAX_REQUEUES, missingAssets, newestHeading, refusals, runVerdict } from '../../../scripts/release.mjs'
 
 const REPO = 'nuwanprabhath/slate'
 const SHA = 'a'.repeat(40)
@@ -193,6 +193,22 @@ describe('waiting for CI', () => {
     expect(said).toEqual(['CI: waiting for GitHub to start it', 'CI: running', 'CI: running'])
   })
 
+  it('outlasts any number of unanswered questions, and still ends when GitHub says there is no run', async () => {
+    const away = Array.from({ length: 50 }, () => undefined)
+    const script = [...away, ended(null), ...away, ended('success')]
+    const ask = (find: () => Run | null | undefined) => follow({ what: 'CI', find, jobsOf: () => [], requeue: () => {}, wait: () => Promise.resolve(), log: () => {} })
+    expect(await ask(() => script.shift())).toBeNull()
+    expect(await ask(() => null)).toBe('GitHub started no CI')
+  })
+
+  it('looks again when GitHub does not say which jobs there are', async () => {
+    const answers = [null, null, [job('mac', 'cancelled', 0)]]
+    const runs = [ended('failure'), ended('failure'), ended('failure'), ended('success')]
+    let requeued = 0
+    const why = await follow({ what: 'CI', find: () => runs.shift() ?? ended('success'), jobsOf: () => (answers.length > 0 ? answers.shift()! : []), requeue: () => void requeued++, wait: () => Promise.resolve(), log: () => {} })
+    expect({ why, requeued }).toEqual({ why: null, requeued: 1 })
+  })
+
   it('stops at a real failure without a re-run, and names the job', async () => {
     const r = await play([ended('failure')], [job('e2e', 'failure')])
     expect(r.requeued).toBe(0)
@@ -203,6 +219,51 @@ describe('waiting for CI', () => {
     const r = await play([ended('failure')], [job('mac', 'cancelled', 0)])
     expect(r.requeued).toBe(MAX_REQUEUES)
     expect(r.why).toMatch(/no machine for mac/)
+  })
+})
+
+describe('the macOS half, on GitHub and on this Mac', () => {
+  it('ends with the first Mac to pass, and stops at a check that failed on either', () => {
+    expect(macNext('passed', 'working', 0)).toBe('done')
+    expect(macNext('waiting', 'passed', 0)).toBe('sign')
+    expect(macNext('dropped', 'passed', 0)).toBe('sign')
+    for (const here of ['working', 'passed', null] as const) expect(macNext('failed', here, 0), String(here)).toBe('stop')
+    for (const github of ['waiting', 'dropped', 'passed'] as const) expect(macNext(github, 'failed', 0), github).toBe('stop')
+  })
+
+  it('asks for a Mac that never came until its limit, and then only waits for work still going on here', () => {
+    expect(macNext('dropped', 'working', 0)).toBe('ask again')
+    expect(macNext('dropped', null, MAX_REQUEUES)).toBe('give up')
+    expect(macNext('dropped', 'working', MAX_REQUEUES)).toBe('wait')
+  })
+
+  const play = async (github: MacState[], mine: Here[], signs: string | null = null) => {
+    const did: string[] = []
+    const here = { state: mine[0]! }
+    const why = await followMac({
+      look: () => ({ state: github.length > 1 ? github.shift()! : github[0]!, run: ended('failure'), jobs: ['native'] }),
+      here,
+      requeue: () => void did.push('asked'),
+      sign: () => Promise.resolve((did.push('signed'), signs)),
+      stopHere: () => void did.push('stopped'),
+      wait: () => Promise.resolve(void (mine.length > 1 && (here.state = (mine.shift(), mine[0]!)))),
+      log: () => {},
+    })
+    return { why, did }
+  }
+
+  it('signs what this Mac built once, and stops this Mac when GitHub was first', async () => {
+    expect(await play(['waiting'], ['working', 'passed'])).toEqual({ why: null, did: ['signed'] })
+    expect(await play(['waiting', 'passed'], ['working'])).toEqual({ why: null, did: ['stopped'] })
+  })
+
+  it('goes on with GitHub when the maintainer does not sign', async () => {
+    expect(await play(['waiting', 'waiting', 'passed'], ['passed'], 'not allowed')).toEqual({ why: null, did: ['signed', 'stopped'] })
+  })
+
+  it('asks once for each Mac that never came', async () => {
+    expect(await play(['dropped', 'dropped', 'waiting', 'passed'], [null])).toEqual({ why: null, did: ['asked', 'stopped'] })
+    expect((await play(['failed'], [null])).why).toContain('native')
   })
 })
 

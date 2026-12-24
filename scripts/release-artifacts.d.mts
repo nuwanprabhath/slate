@@ -25,7 +25,8 @@ export interface Manifest {
 }
 export const MANIFEST: string
 export const PARTS: string[]
-export function isReleasable(run: WorkflowRun, release: Release): boolean
+export function partProblems(part: string, names: string[]): string[]
+export function isReleasable(run: WorkflowRun, release: Release, workflow?: string, event?: string): boolean
 export function hashFiles(dir: string, suffixes: string[]): Files
 export function manifest(m: { repository: string; commit: string; runId: string; parts: Record<string, Files> }): Manifest
 export function problems(o: { files: Map<string, string>; feeds: Map<string, string>; manifest: Manifest; repository: string; commit: string; version: string; runId: string }): string[]

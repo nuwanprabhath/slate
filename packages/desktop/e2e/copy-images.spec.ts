@@ -68,6 +68,8 @@ test('cutting text with a picture takes it out of the box', async ({ app, page }
 // FX-57: nightly 96's pasted HTML, cut down. The test DOM of the unit fuzzers misreads these comments, so the real one is asked.
 test('a pasted picture between odd comments is stored, and one Slate cannot store is left out', async ({ app, page }) => {
   await createBoxAt(page, 120, 120)
+  // A paste before the new box has the focus goes to the page instead.
+  await expect(page.locator('[data-testid="box-editor"]:focus')).toHaveText('')
   const odd = PNG.replace(';base64', ';charset=utf-8;base64')
   const html = `<p>Before<g><!--</--!><!--><img src=" ${PNG}"><img src=" ${odd}">--></g>After</p>`
   await app.evaluate(({ clipboard, ClipboardItem }, h) => clipboard.write([new ClipboardItem({ 'text/html': new Blob([h], { type: 'text/html' }) })]), html)

@@ -11,7 +11,7 @@ Up to v0.9.3 a commit was checked twice (on main, then on its tag), and only the
 1. `node scripts/release.mjs` checks the preconditions and pushes HEAD to `release/<version>`.
 2. `ci.yml` runs every check there and builds the packages at the same time. The last job, `seal`, starts only when
    all others passed, and records the SHA-256 of each release file.
-3. The script asks you to type the version, then pushes main and the tag in one atomic push. The pre-push hook runs.
+3. The script pushes main and the tag in one atomic push, on the version you typed at the start. The pre-push hook runs.
 4. `release.yml` finds that run, checks every file against the sealed hashes, signs and publishes. It builds nothing.
 
 A failed candidate leaves main, the tag and the version unused. A failure after tagging used to burn the version,
@@ -22,6 +22,7 @@ because the tag ruleset forbids moving or deleting a `v*` tag.
 | `ci.yml` | Also runs on `release/**` (with packages) and `ci/**` (checks only, no pull request needed). A push to main whose commit passed as a candidate is not checked again. |
 | `verify.yml` | Ubuntu tests split into four jobs. Test jobs restore a cached native build. Adds `sbom` and `seal`, and timeouts. |
 | `native.yml` (new) | One native target: build from the pinned tarballs, check it, and for a candidate package that same build. |
+| `mac.yml`, `mac-local.yml` (after v0.10.0) | The macOS half as a run of its own, and the way in for one the maintainer's Mac did. See below. |
 | `release.yml` | `gate` and `publish` only. |
 | `nightly.yml` | Adds the native module on all three targets; on main it keeps two of the builds for the test jobs. |
 | `.githooks/pre-push` | No local typecheck and unit tests for `release/**`, `ci/**`, or a commit CI passed. Refuses a tag with no candidate run. |
@@ -107,10 +108,38 @@ package key moves to the `publish` job.
 
 ## macOS machines
 
-Two per release: one packages, one tests. `release.mjs` asks again, up to eight times, for a job GitHub gave no machine,
-and never re-runs a job that failed. Apiary's `mac-share` (two runs, whichever Mac comes first does the work) is not
-copied: it helps only when the second Mac is much later than the first, and costs three more workflows and a token that
-can cancel runs. Reconsider it if two of the next five releases wait more than 15 minutes for the second Mac.
+GitHub can keep a job waiting hours for a Mac, and drops it after 15 minutes. So the macOS half of a candidate (`mac.yml`:
+unit, main-process and smoke tests, the native module, the packages) is a run of its own, and two parties do it at once:
+
+1. GitHub's Macs, two per release. `release.mjs` asks again, up to eight times, for one that never came.
+2. The maintainer's Mac. `scripts/mac-local.mjs` runs the same commands (`tools/guards/macHalf.test.ts` compares them) on
+   a fresh copy of the commit in `~/Library/Caches/slate-mac-build`.
+
+The candidate's own run waits in `The first Mac to pass`, takes that half's packages and reports, and goes on to the
+evidence and the seal. A check that fails on either Mac before then stops the release. `--ci-only` leaves the macOS half to GitHub.
+
+**Close agent sessions while this Mac builds a release.** They run as the same user, so one could change the copy.
+
+Everything is asked at the start, so nobody has to stay at the Mac: the version, and the Keychain dialog. Refuse a dialog
+that comes at any other time. In a process that ends at once, the lead key signs a new key for this commit and version alone. When this
+Mac is first, that key signs the SHA-256 of every file, taken before any test ran, and is gone. The files travel in a draft release, which is never
+published. `mac-local.yml` takes them in only if the signature and every hash match; it installs nothing.
+
+| Threat | Control |
+| --- | --- |
+| Someone, or an agent, with a token that can write puts packages in the draft or starts `mac-local.yml` | `mac-local.yml` takes nothing in without the Keychain dialog. As before, a write token that can move main and push a tag is not stopped by GitHub: the pre-push hook is local. |
+| The files change between the build and the signing | Hashed before the tests; the record goes to `release.mjs` over a pipe; checked again when taken in, by the candidate, and before signing. |
+| A signature is used for another commit or version, or one made for a merge or an unlock is used here | The approval names the commit and version, and starts with a line of its own. |
+| Git settings of the maintainer's repository (replaced objects, filters) put other files in the copy | The copy is a new repository, fetched from GitHub with no other settings. |
+| Other code reads the lead key, or the one it approved | `scripts/agents/sign-mac-build.mjs` reads the lead key in a process that ends at once; the one that waits holds only the approved key, and signs one record. Both load only `scripts/agents/` and refuse Node's debugger. The scripts around them are guard files. |
+| This Mac compiles another FIPS provider | It does not compile one: it copies CI's, and the build refuses any that does not match the pin. |
+
+Not covered: any program running as the maintainer, malware or an agent, can change what this Mac builds (D-15 in `docs/compliance/decisions.md`). It also compiles with
+the Xcode tools installed there, newer than GitHub's; `mac-minimum-system.sh` checks that every program still runs on the
+oldest macOS the app names.
+
+The Mac needs Node 22, Rust (`brew install rustup`), `openssl@3` and 10 GB free. Without them it says so and GitHub does
+the work alone.
 
 ## Work still done on the Mac
 

@@ -1,0 +1,187 @@
+name: macOS
+
+# The macOS half of the gate: the unit, main-process and smoke tests, and @slate/native with the packages around it.
+# - Called by verify.yml for main and a change that needs the whole gate, it is part of that run.
+# - A push to release/<version> starts it as a run of its own, because GitHub drops a job it finds no Mac for, which would
+#   end the candidate's whole run. scripts/release.mjs asks for that Mac again, while the maintainer's Mac does the same
+#   work (scripts/mac-local.mjs). The candidate calls this with `wait`, and goes on with the half that passed first.
+on:
+  push:
+    branches: ['release/**']
+  workflow_call:
+    inputs:
+      wait:
+        description: Wait for the half a run of its own did (a release candidate), and hand on its packages.
+        type: boolean
+        default: false
+    outputs:
+      files:
+        description: The SHA-256 of each macOS release file, checked against what the run that made them sealed.
+        value: ${{ jobs.wait.outputs.files }}
+
+permissions:
+  contents: read
+
+concurrency:
+  # The candidate's waiting call and the run it waits for share a ref.
+  group: mac-${{ inputs.wait && 'wait' || 'run' }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Unit tests and the e2e smoke
+    if: ${{ !inputs.wait }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # As in verify.yml's test-linux.
+      - id: key
+        run: node scripts/ci/native-cache-key.mjs >> "$GITHUB_OUTPUT"
+      - id: native
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: |
+            packages/native/.build/openssl
+            packages/native/.build/sqlcipher
+            packages/native/.build/pin
+            packages/native/prebuilds
+            packages/native/fips
+            packages/native/fips-digest.json
+            packages/desktop/resources/bin
+      - name: Build one2html and @slate/native (nothing kept for these sources yet)
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          npm run build:one2html
+          npm run -w @slate/native build:openssl -- --update-pin
+          npm run -w @slate/native build:sqlcipher
+          npm run -w @slate/native build:addon
+      - run: npm test
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-unit-mac.json
+      # Audit §6.1: the main-process layer runs on darwin-arm64 as well as linux-x64.
+      - run: npm run test:main
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-main-mac.json
+      # D6: macOS is a release target, so the product rules' specs, and a smoke of the one path that proves the app starts, opens a vault and
+      # quits there: lock, unlock, type, quit. quit-clean is in it because the Electron crash reports it reads are
+      # Mac-wide, so only a macOS runner can check them.
+      - name: E2E smoke (lock, unlock, type, quit) and the product rules
+        run: npm run e2e -- lock.spec.ts click-to-type.spec.ts quit-clean.spec.ts spec/autobullets.spec.ts spec/clipboard.spec.ts spec/formatting.spec.ts
+        env:
+          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-smoke-mac.json
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-smoke-results-mac
+          path: packages/desktop/test-results/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-reports-mac
+          if-no-files-found: ignore
+          path: test-reports/
+
+  native:
+    name: Native module
+    if: ${{ !inputs.wait }}
+    uses: ./.github/workflows/native.yml
+    with:
+      target: darwin-arm64
+      runner: macos-15
+      package: ${{ startsWith(github.ref, 'refs/heads/release/') }}
+    # D-1: empty until the maintainer adds them; only the packaging step reads them.
+    secrets:
+      MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  # As verify.yml's seal: last, from job outputs, with no npm.
+  seal:
+    name: Seal the macOS half
+    needs: [tests, native]
+    if: startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/ci/mac-half.mjs seal mac-half.json
+        env:
+          FILES: ${{ needs.native.outputs.files }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-half
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+          path: mac-half.json
+
+  wait:
+    name: The first Mac to pass
+    if: ${{ inputs.wait }}
+    runs-on: ubuntu-24.04
+    # GitHub stops a job after six hours; mac-half.mjs gives up after five.
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      files: ${{ steps.hash.outputs.files }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/mac-half.mjs wait "$GITHUB_SHA" "${GITHUB_REF_NAME#release/}" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-darwin-arm64
+          run-id: ${{ steps.mac.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-half
+          run-id: ${{ steps.mac.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: half
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-reports-*
+          merge-multiple: true
+          run-id: ${{ steps.mac.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: test-reports
+      - name: The packages are the ones that run sealed
+        id: hash
+        env:
+          RUN_ID: ${{ steps.mac.outputs.run-id }}
+        run: node scripts/ci/mac-half.mjs check packages half/mac-half.json "$GITHUB_SHA" "$RUN_ID" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-darwin-arm64
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: packages/
+      # The evidence job reads every test-reports-* of its run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-reports-mac-half
+          if-no-files-found: error
+          path: test-reports/

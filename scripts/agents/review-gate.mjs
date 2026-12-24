@@ -23,6 +23,8 @@ const GUARDED = [
   /^scripts\/agents\//,
   // What a merge is tested with.
   /^scripts\/ci\/gate-scope\.mjs$/,
+  // What a release is made from, and what asks for the lead key's signature over it.
+  /^scripts\/(release|release-artifacts|progress|mac-local|ci\/mac-half)\.mjs$/,
   // The CLAUDE.md product rules' spec tests (red team re-run R3).
   /^packages\/[^/]+\/(test|e2e)\/spec\//,
   // The UI audit and reviewUi: an agent whose screen fails the audit must fix the screen, not the audit (phase 13).
@@ -162,6 +164,12 @@ const verifies = (message, signature, publicKeyPem) => {
  * `git merge` carries none that verifies.
  */
 export const MERGE_MESSAGE = (p1, p2, tree) => `slate-merge-wp v1\n${p1} ${p2} ${tree}`
+/**
+ * scripts/agents/sign-mac-build.mjs: the lead key signs the first, for a key made for one release; that key signs the
+ * second, the record of the packages the maintainer's Mac built for it.
+ */
+export const MAC_BUILDER_MESSAGE = ({ repository, commit, version, builder }) => `slate-mac-builder v1\n${repository} ${commit} ${version} ${builder}`
+export const MAC_BUILD_MESSAGE = (record) => `slate-mac-build v1\n${record}`
 const MERGE_TRAILER = 'Merge-WP-Signature'
 export const mergeTrailer = (signature) => `${MERGE_TRAILER}: ${signature}`
 

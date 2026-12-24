@@ -180,7 +180,8 @@ describe('release gate (review F4)', () => {
     expect(verify).not.toMatch(/\n {2}(push|pull_request):/)
     // Containment, not equality, because the gate is meant to grow.
     const gate = [...jobsOf('verify.yml').keys()]
-    for (const job of ['lint', 'test-linux', 'test-mac', 'native-linux', 'native-mac', 'evidence']) expect(gate, job).toContain(job)
+    for (const job of ['lint', 'test-linux', 'native-linux', 'mac', 'evidence']) expect(gate, job).toContain(job)
+    for (const job of ['tests', 'native']) expect([...jobsOf('mac.yml').keys()], job).toContain(job)
   })
 
   it('CI is skipped only for a push to main whose commit already passed as a release candidate', () => {
@@ -239,21 +240,20 @@ describe('release gate (review F4)', () => {
     const save = stepsOf(jobsOf('native.yml').get('native')!).filter((s) => s.includes('actions/cache/save@'))
     expect(save).toHaveLength(1)
     expect(save[0]).toContain("if: inputs.save-cache && github.ref == 'refs/heads/main'")
-    const verify = jobsOf('verify.yml')
-    for (const job of ['test-linux', 'test-mac']) {
-      const restore = stepsOf(verify.get(job)!).filter((s) => s.includes('actions/cache'))
+    for (const [file, job] of [['verify.yml', 'test-linux'], ['mac.yml', 'tests']] as const) {
+      const restore = stepsOf(jobsOf(file).get(job)!).filter((s) => s.includes('actions/cache'))
       expect(restore, job).toHaveLength(1)
       expect(restore[0]).toContain('actions/cache/restore@')
       expect(paths(restore[0]!)).toEqual(paths(save[0]!))
     }
-    expect(readFileSync(join(workflows, 'verify.yml'), 'utf8')).not.toContain('save-cache')
+    for (const file of ['verify.yml', 'mac.yml']) expect(readFileSync(join(workflows, file), 'utf8')).not.toContain('save-cache')
   })
 
   it('a merge runs the essentials; a release, main and a change to what only the whole gate checks run everything', () => {
     const jobs = jobsOf('verify.yml')
     const always = [...jobs.keys()].filter((j) => !/\n {4}if:/.test(jobs.get(j)!))
     expect(always).toEqual(['lint', 'scope', 'test-linux'])
-    for (const job of ['test-mac', 'native-linux', 'native-mac', 'evidence']) {
+    for (const job of ['native-linux', 'mac', 'evidence']) {
       expect(needsOf(jobs.get(job)!), job).toContain('scope')
       expect(jobs.get(job), job).toContain("\n    if: inputs.package || needs.scope.outputs.whole != 'false'\n")
     }
@@ -271,8 +271,39 @@ describe('release gate (review F4)', () => {
     const seal = jobs.get('seal')!
     expect(needsOf(seal).sort()).toEqual([...jobs.keys()].filter((j) => j !== 'seal').sort())
     expect(seal).not.toMatch(/\n {4}if:.*(always|cancelled|failure)\(/)
-    for (const part of ['native-linux', 'native-mac', 'sbom', 'evidence']) expect(seal).toContain(`needs.${part}.outputs.files`)
+    for (const part of ['native-linux', 'mac', 'sbom', 'evidence']) expect(seal).toContain(`needs.${part}.outputs.files`)
     expect(seal).not.toMatch(/\b(npx|npm (ci|run|install|test))\b/)
+  })
+
+  it('a candidate waits for a macOS half another run did; everything else runs it, and the half is sealed last', () => {
+    const verify = jobsOf('verify.yml').get('mac')!
+    expect(verify).toContain('uses: ./.github/workflows/mac.yml')
+    expect(verify).toContain('wait: ${{ inputs.package }}')
+    const mac = jobsOf('mac.yml')
+    expect([...mac.keys()]).toEqual(['tests', 'native', 'seal', 'wait'])
+    // `wait` alone runs for a candidate's call, and is skipped by every other.
+    for (const job of ['tests', 'native']) expect(mac.get(job), job).toContain('\n    if: ${{ !inputs.wait }}\n')
+    expect(mac.get('wait')).toContain('\n    if: ${{ inputs.wait }}\n')
+    expect(needsOf(mac.get('seal')!)).toEqual(['tests', 'native'])
+    expect(mac.get('seal')).not.toMatch(/\n {4}if:.*(always|cancelled|failure)\(/)
+    for (const job of ['seal', 'wait']) expect(mac.get(job), job).not.toMatch(/\b(npx|npm (ci|run|install|test))\b/)
+    // Checked before the candidate reports the hashes its seal records.
+    const wait = mac.get('wait')!
+    expect(wait.indexOf('mac-half.mjs check packages half/mac-half.json "$GITHUB_SHA" "$RUN_ID" >> "$GITHUB_OUTPUT"')).toBeGreaterThan(wait.lastIndexOf('actions/download-artifact@'))
+  })
+
+  it("what the maintainer's Mac built is taken in only for a candidate, by a job that installs nothing and checks the signature", () => {
+    const yml = readFileSync(join(workflows, 'mac-local.yml'), 'utf8')
+    expect(yml).toMatch(/\non:\n {2}workflow_dispatch:/)
+    const jobs = jobsOf('mac-local.yml')
+    expect([...jobs.keys()]).toEqual(['accept'])
+    const accept = jobs.get('accept')!
+    expect(accept).toContain("\n    if: startsWith(github.ref, 'refs/heads/release/')\n")
+    expect(accept).not.toMatch(/\b(npx|npm|secrets\.)\b/)
+    // The inputs reach the script through its environment, never as text in a command.
+    expect(accept).toContain('RECORD: ${{ inputs.record }}')
+    for (const run of accept.matchAll(/run: (.+)/g)) expect(run[1]).not.toContain('${{')
+    expect(accept.indexOf('mac-half.mjs accept')).toBeLessThan(accept.indexOf('actions/upload-artifact@'))
   })
 
   it('a tag publishes only what the CI run on its own commit built, checked before anything is signed', () => {
@@ -297,7 +328,7 @@ describe('release gate (review F4)', () => {
   })
 
   it("every job's needs name a job of the same workflow, and the graph has no cycle", () => {
-    for (const file of ['ci.yml', 'verify.yml', 'release.yml']) {
+    for (const file of ['ci.yml', 'verify.yml', 'mac.yml', 'mac-local.yml', 'release.yml']) {
       const jobs = jobsOf(file)
       expect(jobs.size, file).toBeGreaterThan(0)
       const walk = (name: string, path: string[]): void => {

@@ -44,13 +44,10 @@ jobs:
     name: Verify
     needs: candidate
     if: ${{ !cancelled() && needs.candidate.outputs.passed != 'true' }}
+    permissions:
+      contents: read
+      # A release candidate waits for the run that did its macOS half (mac.yml).
+      actions: read
     uses: ./.github/workflows/verify.yml
     with:
       package: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') }}
-    # D-1: empty until the maintainer adds them; only the macOS packaging step reads them.
-    secrets:
-      MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-      MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

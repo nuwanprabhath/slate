@@ -181,8 +181,9 @@ same way for that one branch's guard changes.
    The pre-push hook refuses the tag until nothing is owed and CI has passed on the tagged commit.
 3. The maintainer runs `node scripts/release.mjs` in the main checkout, from a terminal (`--dry-run` first: it checks
    every precondition and pushes nothing). It pushes the commit to `release/<version>`, where CI runs every check and
-   builds macOS arm64 and Linux x64 at the same time. Once that is green it asks for the version to be typed, then
-   pushes main and the tag together. `.github/workflows/release.yml` builds nothing: it finds that run, checks each
+   builds macOS arm64 and Linux x64 at the same time. This Mac does the macOS half as well (`scripts/mac-local.mjs`);
+   the first Mac to pass is used (`--ci-only`: leave it to GitHub). It asks for the version and the Keychain at the
+   start, and nothing after that: once all is green it pushes main and the tag together. `.github/workflows/release.yml` builds nothing: it finds that run, checks each
    file against the hashes the run sealed, signs, and publishes the GitHub release with `latest-mac.yml` and
    `latest-linux.yml`, which the in-app updater reads (`packages/desktop/src/main/update/`). A failed candidate
    leaves main, the tag and the version unused. How and why: `docs/release/fast-release/README.md`. Never tag or push
