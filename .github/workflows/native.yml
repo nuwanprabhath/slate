@@ -2,7 +2,7 @@ name: Native module
 
 # One target of @slate/native, always built from the SHA-256-pinned tarballs in packages/native/deps.lock.json and
 # never from a cache, then checked. With `package`, the app is packaged around that same build, so the binary the
-# checks ran on is the one that ships. Called by verify.yml and nightly.yml.
+# checks ran on is the one that ships. Called by verify.yml, mac.yml and nightly.yml.
 on:
   workflow_call:
     inputs:
@@ -144,6 +144,9 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           node scripts/check-fuses.mjs "packages/desktop/release/$app" packages/desktop/electron-builder.cjs
           ELECTRON_RUN_AS_NODE=1 "packages/desktop/release/$exe" packages/desktop/scripts/smoke-native.cjs "packages/desktop/release/$res"
+      - name: Every program and library in it runs on the macOS the app says
+        if: inputs.package && runner.os == 'macOS'
+        run: bash scripts/ci/mac-minimum-system.sh packages/desktop/release/mac-arm64/Slate.app
       # Job outputs, unlike artefacts, can only be set by their own job: the seal and release.yml hold the
       # downloaded files to these hashes.
       - name: Hash the packages

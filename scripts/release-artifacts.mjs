@@ -28,13 +28,24 @@ const OPTIONAL = { 'darwin-arm64': [/\.(?:dmg|zip)\.blockmap$/] }
 /** The files a part names that are not its to build: the SBOM and evidence jobs run npm code, and must not add a package. */
 const foreign = (part, names) => names.filter((n) => ![...REQUIRED[part], ...(OPTIONAL[part] ?? [])].some((re) => re.test(n)))
 
+/** What is wrong with the names a part's job reported, one line each: a package it lacks, a file it does not build. */
+export function partProblems(part, names) {
+  const missing = REQUIRED[part].filter((re) => !names.some((n) => re.test(n)))
+  const extra = foreign(part, names)
+  return [
+    ...(missing.length > 0 ? [`the ${part} job reported no ${missing.map(String).join(', ')}`] : []),
+    ...(extra.length > 0 ? [`the ${part} job reported ${extra.join(', ')}, which it does not build`] : []),
+  ]
+}
+
 /**
  * Whether a release of `version` may stand on this run: ci.yml, started by a push of exactly this commit to
  * release/<version> in this repository, finished and green. A pull request's run never counts: anyone can start one.
+ * mac-half.mjs asks the same of the runs that make the macOS half.
  */
-export function isReleasable(run, { sha, version, repository }) {
-  return run.path === '.github/workflows/ci.yml'
-    && run.event === 'push'
+export function isReleasable(run, { sha, version, repository }, workflow = 'ci.yml', event = 'push') {
+  return run.path === `.github/workflows/${workflow}`
+    && run.event === event
     && run.head_sha === sha
     && run.head_branch === `release/${version}`
     && run.head_repository?.full_name === repository
@@ -53,11 +64,8 @@ export function hashFiles(dir, suffixes) {
 /** The manifest: what each job that made a release file says it made, for which commit and run. */
 export function manifest({ repository, commit, runId, parts }) {
   for (const part of PARTS) {
-    const names = Object.keys(parts[part] ?? {})
-    const missing = REQUIRED[part].filter((re) => !names.some((n) => re.test(n)))
-    if (missing.length > 0) throw new Error(`the ${part} job reported no ${missing.map(String).join(', ')}`)
-    const extra = foreign(part, names)
-    if (extra.length > 0) throw new Error(`the ${part} job reported ${extra.join(', ')}, which it does not build`)
+    const found = partProblems(part, Object.keys(parts[part] ?? {}))
+    if (found.length > 0) throw new Error(found.join('\n'))
   }
   return { format: 'slate-release-manifest', version: 1, repository, commit, runId, parts }
 }

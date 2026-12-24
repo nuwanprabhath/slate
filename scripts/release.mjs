@@ -1,19 +1,23 @@
 #!/usr/bin/env node
 // Drives a release (docs/release/fast-release/README.md). The maintainer runs it in the main checkout:
 //
-//   node scripts/release.mjs [--dry-run | --candidate]
+//   node scripts/release.mjs [--dry-run | --candidate] [--ci-only]
 //
 // It pushes HEAD to release/<version>, where CI runs every check and builds the packages; once that is green it
 // asks for the version to be typed, then pushes main and the tag in one atomic push, and release.yml signs and
 // publishes those packages. Running it again on the same commit picks up where it stopped. `--candidate` stops once
 // CI has passed; `--dry-run` runs every precondition and pushes nothing.
 //
+// This Mac does the macOS half as well (scripts/mac-local.mjs), because GitHub can keep a job waiting hours for a Mac. The
+// first to pass it is used. If that is this one, the Keychain asks the maintainer to sign what it built, and GitHub checks
+// that before it takes the packages. `--ci-only` leaves the macOS half to GitHub.
+//
 // Every push goes through the pre-push hook. Nothing here skips a hook, defers the quality cadence, confirms a
 // guard change or re-runs a job that failed: only a job GitHub never gave a machine is asked for again.
-import { spawn, spawnSync } from 'node:child_process'
+import { fork, spawn, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { clock, log, step } from './progress.mjs'
 import { findRun } from './release-artifacts.mjs'
 
@@ -91,6 +95,49 @@ export async function follow({ what, find, jobsOf, requeue, wait, log, status = 
     requeue(run)
     // Until GitHub has queued the new attempt the run still reads as finished, which would spend the next try too.
     for (let i = 0; i < RUN_APPEARS_POLLS && find()?.status === 'completed'; i++) await wait()
+  }
+}
+
+/**
+ * What to do next about the macOS half, from where GitHub's Macs are (mac-half.mjs, macState) and this one: `here` is null
+ * when it has no part in it. A check that failed anywhere stops the release.
+ */
+export function macNext(github, here, requeues) {
+  if (here === 'failed' || github === 'failed') return 'stop'
+  if (github === 'passed') return 'done'
+  if (here === 'passed') return 'sign'
+  if (github !== 'dropped') return 'wait'
+  if (requeues < MAX_REQUEUES) return 'ask again'
+  return here === 'working' ? 'wait' : 'give up'
+}
+
+/** Sees the macOS half through, on GitHub's Macs or this one. Resolves null once one of them has passed it, or why not. */
+export async function followMac({ look, here, requeue, sign, stopHere, wait, log }) {
+  let requeues = 0
+  for (;;) {
+    const github = look()
+    const next = macNext(github?.state ?? 'waiting', here.state, requeues)
+    if (next === 'done') {
+      if (here.state === 'working') log("GitHub's Mac passed the macOS half first; stopping the work here")
+      stopHere()
+      return null
+    }
+    if (next === 'stop') return here.state === 'failed' ? 'the macOS checks failed on this Mac (the log is named above). --ci-only goes on with GitHub alone' : `the macOS checks failed on GitHub: ${github.jobs.join(', ')}\n  ${github.run.html_url}`
+    if (next === 'give up') return `no Mac at GitHub after ${String(MAX_REQUEUES)} tries. Run this again later; what passed is kept.`
+    if (next === 'ask again') {
+      requeues++
+      log(`GitHub gave no Mac to the macOS half; asking again (${String(requeues)} of ${String(MAX_REQUEUES)})`)
+      requeue(github.run)
+      // As in follow: until GitHub has queued it, the run still reads as dropped.
+      for (let i = 0; i < RUN_APPEARS_POLLS && look()?.state === 'dropped'; i++) await wait()
+    }
+    if (next === 'sign') {
+      const why = await sign()
+      if (why === null) return null
+      log(`what this Mac built is not used: ${why}. Waiting for GitHub's Macs`)
+      here.state = null
+    }
+    await wait()
   }
 }
 
@@ -203,9 +250,22 @@ async function facts(sha, slow) {
   }
 }
 
+/** Starts the macOS half on this Mac, beside everything else; it ends with this program. */
+function startHere(sha) {
+  const child = fork(fileURLToPath(new URL('./mac-local.mjs', import.meta.url)), [sha], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+  const here = { state: 'working', record: null, stop: () => child.kill('SIGTERM') }
+  for (const out of [child.stdout, child.stderr]) createInterface({ input: out }).on('line', log)
+  child.on('message', (m) => void (here.record = m.record))
+  child.on('error', () => void (here.state = 'failed'))
+  // 3: this Mac lacks a tool for it, and has said which.
+  child.on('exit', (code) => void (here.state = code === 0 && here.record !== null ? 'passed' : code === 3 ? null : 'failed'))
+  process.on('exit', here.stop)
+  return here
+}
+
 async function main(argv) {
   const flags = new Set(argv)
-  for (const f of flags) if (!['--dry-run', '--candidate'].includes(f)) fail(`unknown option ${f}. usage: node scripts/release.mjs [--dry-run | --candidate]`)
+  for (const f of flags) if (!['--dry-run', '--candidate', '--ci-only'].includes(f)) fail(`unknown option ${f}. usage: node scripts/release.mjs [--dry-run | --candidate] [--ci-only]`)
   const dryRun = flags.has('--dry-run')
   if (!dryRun) {
     if (!process.stdin.isTTY) fail('needs a terminal: the maintainer confirms the release by typing its version')
@@ -239,19 +299,22 @@ async function main(argv) {
   if (dryRun) {
     const id = passedRun()
     console.log(`release: ${tag} at ${sha.slice(0, 12)} is ready. This would:`)
-    console.log(id === null ? `1. push it to ${branch}, and wait for CI there` : `1. use CI run ${String(id)}, which passed on ${branch}`)
+    console.log(id === null ? `1. push it to ${branch}, and wait for CI there${flags.has('--ci-only') ? '' : ', with this Mac doing the macOS half beside it'}` : `1. use CI run ${String(id)}, which passed on ${branch}`)
     console.log(`2. ask for the version, then push main and ${tag} together\n3. wait for release.yml to sign and publish, and delete ${branch}\ndry run: nothing was pushed.`)
     return
   }
 
   const wait = () => new Promise((resolve) => setTimeout(resolve, POLL_MS))
-  const followRun = async (what, workflow, ref) => {
+  const jobsOf = (r) => api(`repos/${repository}/actions/runs/${String(r.id)}/jobs?filter=latest&per_page=100`)?.jobs ?? []
+  const requeue = (r) => must('gh', 'run', 'rerun', String(r.id), '--failed', '--repo', repository)
+  const newestRun = (workflow, ref, event = 'push') => api(`repos/${repository}/actions/workflows/${workflow}/runs?head_sha=${sha}&branch=${encodeURIComponent(ref)}&event=${event}&per_page=1`)?.workflow_runs[0] ?? null
+  const followRun = async (what, workflow, ref, find = () => newestRun(workflow, ref)) => {
     const c = clock(what)
     const why = await follow({
       what,
-      find: () => api(`repos/${repository}/actions/workflows/${workflow}/runs?head_sha=${sha}&branch=${encodeURIComponent(ref)}&event=push&per_page=1`)?.workflow_runs[0] ?? null,
-      jobsOf: (r) => api(`repos/${repository}/actions/runs/${String(r.id)}/jobs?filter=latest&per_page=100`)?.jobs ?? [],
-      requeue: (r) => must('gh', 'run', 'rerun', String(r.id), '--failed', '--repo', repository),
+      find,
+      jobsOf,
+      requeue,
       wait,
       log,
       status: c.set,
@@ -260,11 +323,70 @@ async function main(argv) {
     return why
   }
 
+  /** CI on the candidate, with the macOS half it waits for done by GitHub's Macs or this one. Resolves null, or why it stopped. */
+  const passCandidate = async () => {
+    const { draftTag, drafts, LOCAL_MAC, MAC_BUILD_MESSAGE, macState, WAIT_JOB } = await import('./ci/mac-half.mjs')
+    const { deleteDrafts } = await import('./mac-local.mjs')
+    const { signWithLeadKey } = await import('./agents/unlock.mjs')
+    const look = () => {
+      try {
+        return macState({ sha, version, repository }, (path) => api(path) ?? { workflow_runs: [], jobs: [] })
+      } catch {
+        return null
+      }
+    }
+    // An earlier try can have ended with only the wait for a Mac given up.
+    const last = newestRun('ci.yml', branch)
+    if (last?.conclusion === 'failure' && look()?.state !== 'failed') {
+      const { jobs } = runVerdict(last, jobsOf(last))
+      if (jobs.length > 0 && jobs.every((j) => j.endsWith(WAIT_JOB))) requeue(last)
+    }
+    const alone = flags.has('--ci-only') || process.platform !== 'darwin' || look()?.state === 'passed'
+    const here = alone ? { state: null, record: null, stop: () => {} } : startHere(sha)
+    if (!alone) log('This Mac does the macOS half too. Its last minutes use the clipboard and the keyboard focus: best leave the Mac alone then')
+
+    const sign = async () => {
+      process.stdout.write('\x07')
+      log(`This Mac built Slate ${version} and passed every check. Allow the Keychain dialog to sign it`)
+      let signature
+      try {
+        signature = await signWithLeadKey(MAC_BUILD_MESSAGE(here.record))
+      } catch (error) {
+        deleteDrafts(repository)
+        return error.message.split('\n')[0]
+      }
+      const before = newestRun(LOCAL_MAC, branch, 'workflow_dispatch')?.id
+      const sent = run('gh', ['workflow', 'run', LOCAL_MAC, '--repo', repository, '--ref', branch, '--json'], { input: JSON.stringify({ record: here.record, signature }) })
+      if (!sent.ok) return sent.err
+      const why = await follow({
+        what: 'Taking in what this Mac built',
+        find: () => {
+          const r = newestRun(LOCAL_MAC, branch, 'workflow_dispatch')
+          return r?.id === before ? null : r
+        },
+        jobsOf,
+        requeue,
+        wait,
+        log,
+      })
+      if (why !== null) return why
+      const github = newestRun('mac.yml', branch)
+      if (github !== null && github.status !== 'completed') run('gh', ['run', 'cancel', String(github.id), '--repo', repository])
+      return null
+    }
+    const mac = followMac({ look, here, requeue, sign, stopHere: here.stop, wait, log })
+    const ci = followRun('CI', 'ci.yml', branch)
+    const why = await Promise.race([ci, mac.then((failed) => failed ?? ci)])
+    // The draft has served once its files are in a run.
+    if (why === null && drafts(repository).some((d) => d.tag_name === draftTag(sha))) deleteDrafts(repository)
+    return why
+  }
+
   const pushRelease = async () => {
     if (passedRun() === null) {
       log(`pushing ${sha.slice(0, 12)} to ${branch}`)
       if (!push(`${sha}:refs/heads/${branch}`)) fail(`${branch} was not pushed (see above). If it holds an older attempt that is not an ancestor, delete it first: git push origin :${branch}`)
-      const why = await followRun('CI', 'ci.yml', branch)
+      const why = await passCandidate()
       if (why !== null) fail(`${why}\nmain and ${tag} are untouched. Fix it, commit, and run this again: the version is still free.`)
     }
     const id = passedRun()

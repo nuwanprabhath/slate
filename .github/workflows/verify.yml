@@ -12,17 +12,6 @@ on:
         description: Build the release packages and seal them (a release/<version> push).
         type: boolean
         default: false
-    secrets:
-      MAC_CSC_LINK:
-        required: false
-      MAC_CSC_KEY_PASSWORD:
-        required: false
-      APPLE_ID:
-        required: false
-      APPLE_APP_SPECIFIC_PASSWORD:
-        required: false
-      APPLE_TEAM_ID:
-        required: false
 
 permissions:
   contents: read
@@ -232,70 +221,6 @@ jobs:
           if-no-files-found: ignore
           path: test-reports/
 
-  test-mac:
-    name: Unit tests and the e2e smoke (macOS)
-    needs: scope
-    if: inputs.package || needs.scope.outputs.whole != 'false'
-    runs-on: macos-15
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      # As in test-linux.
-      - id: key
-        run: node scripts/ci/native-cache-key.mjs >> "$GITHUB_OUTPUT"
-      - id: native
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          key: ${{ steps.key.outputs.key }}
-          path: |
-            packages/native/.build/openssl
-            packages/native/.build/sqlcipher
-            packages/native/.build/pin
-            packages/native/prebuilds
-            packages/native/fips
-            packages/native/fips-digest.json
-            packages/desktop/resources/bin
-      - name: Build one2html and @slate/native (nothing kept for these sources yet)
-        if: steps.native.outputs.cache-hit != 'true'
-        run: |
-          npm run build:one2html
-          npm run -w @slate/native build:openssl -- --update-pin
-          npm run -w @slate/native build:sqlcipher
-          npm run -w @slate/native build:addon
-      - run: npm test
-        env:
-          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-unit-mac.json
-      # Audit §6.1: the main-process layer runs on darwin-arm64 as well as linux-x64.
-      - run: npm run test:main
-        env:
-          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/vitest-main-mac.json
-      # D6: macOS is a release target, so the product rules' specs, and a smoke of the one path that proves the app starts, opens a vault and
-      # quits there: lock, unlock, type, quit. quit-clean is in it because the Electron crash reports it reads are
-      # Mac-wide, so only a macOS runner can check them.
-      - name: E2E smoke (lock, unlock, type, quit) and the product rules
-        run: npm run e2e -- lock.spec.ts click-to-type.spec.ts quit-clean.spec.ts spec/autobullets.spec.ts spec/clipboard.spec.ts spec/formatting.spec.ts
-        env:
-          SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-smoke-mac.json
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-smoke-results-mac
-          path: packages/desktop/test-results/
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: test-reports-mac
-          if-no-files-found: ignore
-          path: test-reports/
-
   # Audit C2: @slate/native per released target; the packages of a release candidate are built in the same jobs.
   # darwin-x64, which no release ships, runs in nightly.yml.
   native-linux:
@@ -308,21 +233,18 @@ jobs:
       runner: ubuntu-24.04
       package: ${{ inputs.package }}
 
-  native-mac:
-    name: Native module
+  # A candidate waits here for whichever Mac passes the macOS half first: GitHub's (mac.yml, started by the same push) or
+  # the maintainer's (mac-local.yml). Everything else that gets the whole gate runs GitHub's as part of this run.
+  mac:
+    name: macOS
     needs: scope
     if: inputs.package || needs.scope.outputs.whole != 'false'
-    uses: ./.github/workflows/native.yml
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/mac.yml
     with:
-      target: darwin-arm64
-      runner: macos-15
-      package: ${{ inputs.package }}
-    secrets:
-      MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-      MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-      APPLE_ID: ${{ secrets.APPLE_ID }}
-      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      wait: ${{ inputs.package }}
 
   # Its own job, with no secrets: npx fetches cyclonedx-npm's dependency tree, and none of that code may share a
   # runner with a signing key or a package (releaseConfig.test.ts checks it).
@@ -363,7 +285,7 @@ jobs:
   evidence:
     name: Traced tests ran and passed
     # Not for the essentials: the reports of the jobs they leave out are part of the evidence.
-    needs: [scope, lint, test-linux, test-mac, native-linux, native-mac]
+    needs: [scope, lint, test-linux, native-linux, mac]
     if: inputs.package || needs.scope.outputs.whole != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -401,7 +323,7 @@ jobs:
   seal:
     name: Seal the packages
     if: inputs.package
-    needs: [scope, lint, test-linux, test-mac, native-linux, native-mac, sbom, evidence]
+    needs: [scope, lint, test-linux, native-linux, mac, sbom, evidence]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -411,7 +333,7 @@ jobs:
       - run: node scripts/release-artifacts.mjs manifest release-manifest.json
         env:
           FILES_LINUX_X64: ${{ needs.native-linux.outputs.files }}
-          FILES_DARWIN_ARM64: ${{ needs.native-mac.outputs.files }}
+          FILES_DARWIN_ARM64: ${{ needs.mac.outputs.files }}
           FILES_SBOM: ${{ needs.sbom.outputs.files }}
           FILES_EVIDENCE: ${{ needs.evidence.outputs.files }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

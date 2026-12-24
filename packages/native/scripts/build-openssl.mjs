@@ -12,6 +12,8 @@
 // otherwise.
 //
 // Usage: node scripts/build-openssl.mjs [--target darwin-arm64|darwin-x64|linux-x64] [--only openssl|fips] [--jobs N]
+//        node scripts/build-openssl.mjs --fips-from <dir>   (copy the provider and its config from <dir>, which must match
+//          the committed pin: another toolchain compiles other bytes, so scripts/mac-local.mjs ships CI's own)
 //        node scripts/build-openssl.mjs --check-pq [--libcrypto <path>]   (only the PQ check, on an existing build)
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -40,6 +42,7 @@ const { values: args } = parseArgs({
     jobs: { type: 'string', default: String(cpus().length) },
     offline: { type: 'boolean', default: false },
     'update-pin': { type: 'boolean', default: false },
+    'fips-from': { type: 'string' },
     'check-pq': { type: 'boolean', default: false },
     libcrypto: { type: 'string' },
   },
@@ -109,6 +112,17 @@ async function buildLibcrypto() {
   checkPqSymbols(join(prefix, 'lib', 'libcrypto.a'))
 }
 
+function copyFipsProvider(from) {
+  const files = [fipsModuleFile(target), 'fipsmodule.cnf']
+  const [provider, config] = files.map((f) => sha256File(join(from, f)))
+  checkPin(target, { provider, config }, readPins(join(PACKAGE_DIR, 'fips-digest.json')), false)
+  const out = fipsOutDir(target)
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  for (const f of files) copyFileSync(join(from, f), join(out, f))
+  console.log(`${files.join(' and ')} from ${from} match fips-digest.json`)
+}
+
 async function buildFipsProvider() {
   const src = join(BUILD_DIR, target, `openssl-fips-${lock.fipsProvider.version}`)
   const prefix = join(BUILD_DIR, target, 'fips-install')
@@ -142,7 +156,8 @@ if (args['check-pq']) {
   checkPqSymbols(args.libcrypto ?? join(opensslPrefix(target), 'lib', 'libcrypto.a'))
 } else {
   if (args.only !== 'fips') await buildLibcrypto()
-  if (args.only !== 'openssl') await buildFipsProvider()
+  if (args['fips-from'] !== undefined) copyFipsProvider(args['fips-from'])
+  else if (args.only !== 'openssl') await buildFipsProvider()
 }
 
 /** fips-digest.json, or no pins yet. Read once, not checked first: the file cannot change in between. */
