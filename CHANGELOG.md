@@ -6,6 +6,10 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A window whose first frame is never announced is shown a second after its page has loaded, instead of staying hidden.
+
 ## [0.10.0] - 2026-12-23
 
 A redrawn Folio and a pass over every part of the interface, OneNote links and Re-arrange put right, and Dependabot's updates (#28, #30, #31).

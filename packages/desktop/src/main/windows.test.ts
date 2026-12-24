@@ -1,7 +1,48 @@
-import { describe, expect, it } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createWindow, pageFor, pinErrorPage, windowOptions } from './windows'
+import { createWindow, pageFor, pinErrorPage, SHOW_ANYWAY_MS, showWhenReady, windowOptions } from './windows'
+
+describe('showing a new window', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const fake = () => {
+    let destroyed = false
+    const show = vi.fn()
+    const win = Object.assign(new EventEmitter(), { webContents: new EventEmitter(), show, isDestroyed: () => destroyed })
+    showWhenReady(win)
+    return { win, show, destroy: () => (destroyed = true) }
+  }
+
+  it('shows it with its first frame, and once only', () => {
+    const { win, show } = fake()
+    win.webContents.emit('did-finish-load')
+    expect(show).not.toHaveBeenCalled()
+    win.emit('ready-to-show')
+    vi.advanceTimersByTime(SHOW_ANYWAY_MS * 2)
+    expect(show).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows it soon after the page loaded when no first frame is ever announced', () => {
+    const { win, show } = fake()
+    win.webContents.emit('did-finish-load')
+    vi.advanceTimersByTime(SHOW_ANYWAY_MS - 1)
+    expect(show).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(show).toHaveBeenCalledTimes(1)
+    win.emit('ready-to-show')
+    expect(show).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves a window closed in the meantime alone', () => {
+    const { win, show, destroy } = fake()
+    win.webContents.emit('did-finish-load')
+    destroy()
+    vi.advanceTimersByTime(SHOW_ANYWAY_MS)
+    expect(show).not.toHaveBeenCalled()
+  })
+})
 
 describe('the window factory', () => {
   const base = { backgroundColor: '#000', iconPath: '/i.png', preloadPath: '/p.js', isE2E: false }
