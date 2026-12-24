@@ -115,7 +115,10 @@ test('the recovery-key link switches the field, and idle time locks the vault', 
   await writeNote(userData, 'idle note')
   const first = await launchApp(userData, { SLATE_TEST_ENCRYPT_PASSWORD: PASSWORD })
   await expect(first.page.getByTestId('lock-screen')).toBeVisible()
+  // No notes are open, so quitting has no edits to wait for: it used to take the flush's whole 3 s deadline.
+  const quitAt = Date.now()
   await first.app.close()
+  expect(Date.now() - quitAt).toBeLessThan(2500)
 
   const { app, page } = await launchApp(userData, { SLATE_TEST_ENCRYPT_PASSWORD: PASSWORD, SLATE_TEST_IDLE_MS: '3000' })
   try {
