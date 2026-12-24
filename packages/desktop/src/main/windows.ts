@@ -63,6 +63,24 @@ export function pageFor(asked: PageKind): PageKind {
   return errorPage?.() ?? asked
 }
 
+/** How long after the page has loaded a window still waiting for its first frame is shown anyway. */
+export const SHOW_ANYWAY_MS = 1_000
+
+/**
+ * Shows a new window with its first frame, so it does not open blank, or soon after its page loaded when that frame is
+ * never announced: a CI run on X11 had the page loaded and the window still hidden 5 s later, an app that seems not to start.
+ */
+export function showWhenReady(win: Pick<BrowserWindow, 'isDestroyed' | 'show'> & { once(event: 'ready-to-show', listener: () => void): unknown; webContents: { once(event: 'did-finish-load', listener: () => void): unknown } }): void {
+  let shown = false
+  const show = () => {
+    if (shown || win.isDestroyed()) return
+    shown = true
+    win.show()
+  }
+  win.once('ready-to-show', show)
+  win.webContents.once('did-finish-load', () => setTimeout(show, SHOW_ANYWAY_MS))
+}
+
 /** Opens a window on the app page (or the lock screen, `?lock=1`, or the self-test error screen). */
 export function createWindow(spec: WindowSpec, lockScreen: PageKind): BrowserWindow {
   // A window without the navigation and permission guards could be steered to a remote page that keeps the preload.
@@ -72,7 +90,7 @@ export function createWindow(spec: WindowSpec, lockScreen: PageKind): BrowserWin
   // E2E runs keep the window hidden so tests never pop windows onto the user's screen. CI shows it
   // on its virtual display (SLATE_E2E_SHOW): on X11 a window never shown gets almost no frames, and
   // typing there waited on them (500 ms a key, with the renderer idle).
-  if (!spec.isE2E || env('SLATE_E2E_SHOW') === '1') win.once('ready-to-show', () => win.show())
+  if (!spec.isE2E || env('SLATE_E2E_SHOW') === '1') showWhenReady(win)
   loadPage(win, lockScreen)
   return win
 }
