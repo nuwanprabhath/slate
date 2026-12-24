@@ -151,7 +151,7 @@ function covered(key, testFile, extra = []) {
       rmSync(dir, { recursive: true, force: true })
       if (Object.keys(cover).length === 0) console.error(`\noverlap: no coverage for ${key} (exit ${code})\n${err}`)
       if (code !== 0) process.exitCode = 1
-      if (Object.keys(cover).length > 0 && code !== 0) console.error(`\noverlap: ${key} exited ${code} (failing tests still give coverage, but less: check it)`)
+      if (Object.keys(cover).length > 0 && code !== 0) console.error(`\noverlap: ${key} exited ${code} (failing tests still give coverage, but less: check it)\n${err}`)
       writeFileSync(cache, JSON.stringify(cover))
       resolve(cover)
     })
