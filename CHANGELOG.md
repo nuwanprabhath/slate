@@ -10,6 +10,12 @@ All notable changes to Slate are recorded here. The format follows
 
 - A window whose first frame is never announced is shown a second after its page has loaded, instead of staying hidden.
 
+### Changed
+
+- Dependencies, each at least a week old (Dependabot #33): Electron 45.8.0 (Chromium 156.0.8078.149, Node.js 24.24.0),
+  Vite 8.4.4, Rolldown 1.5.1 and PostCSS 8.5.35. loro-crdt stays at 1.20.0: 1.21.1 takes seconds to read a page with
+  more than about 1 MB of text.
+
 ## [0.10.0] - 2026-12-23
 
 A redrawn Folio and a pass over every part of the interface, OneNote links and Re-arrange put right, and Dependabot's updates (#28, #30, #31).
