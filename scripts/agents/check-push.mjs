@@ -43,7 +43,7 @@ export const readableDiff = (gitRun) => (from, to) => {
 
 function main() {
   const here = resolve(fileURLToPath(new URL('../..', import.meta.url)))
-  const gitRun = (...args) => spawnSync('git', args, { cwd: here, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' } })
+  const gitRun = (...args) => spawnSync('git', args, { cwd: here, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null' } })
   const git = (...args) => gitRun(...args).stdout ?? ''
   const commonDir = resolve(here, git('rev-parse', '--git-common-dir').trim())
   const pubFile = join(dirname(commonDir), 'tools/guards/unlock-key.pub')

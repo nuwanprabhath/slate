@@ -150,7 +150,7 @@ async function main() {
   let testedTree = null
   if (!local) {
     const base = git('rev-parse', 'HEAD')
-    const how = `Have GitHub test the merge: node scripts/test-merge.mjs ${branch} (about 15 minutes), then run this again. Or run the tests on this machine: scripts/agents/merge-wp.sh ${branch} --local`
+    const how = `Have GitHub test the merge: node scripts/test-merge.mjs ${branch} and wait for it to pass, then run this again. Or run the tests on this machine: scripts/agents/merge-wp.sh ${branch} --local`
     let url
     try {
       testedTree = mergedTree(base, head)

@@ -249,6 +249,23 @@ describe('release gate (review F4)', () => {
     expect(readFileSync(join(workflows, 'verify.yml'), 'utf8')).not.toContain('save-cache')
   })
 
+  it('a merge runs the essentials; a release, main and a change to what only the whole gate checks run everything', () => {
+    const jobs = jobsOf('verify.yml')
+    const always = [...jobs.keys()].filter((j) => !/\n {4}if:/.test(jobs.get(j)!))
+    expect(always).toEqual(['lint', 'scope', 'test-linux'])
+    for (const job of ['test-mac', 'native-linux', 'native-mac', 'evidence']) {
+      expect(needsOf(jobs.get(job)!), job).toContain('scope')
+      expect(jobs.get(job), job).toContain("\n    if: inputs.package || needs.scope.outputs.whole != 'false'\n")
+    }
+    expect(jobs.get('scope')).toContain('PACKAGING: ${{ inputs.package }}')
+    expect(jobs.get('scope')).toMatch(/run: node scripts\/ci\/gate-scope\.mjs >> "\$GITHUB_OUTPUT"\n/)
+    // Of the Ubuntu tests only perf (with os-shared and the memory evidence) can be left out.
+    const linux = jobs.get('test-linux')!
+    expect(linux).toContain(`exclude: \${{ fromJSON((inputs.package || needs.scope.outputs.whole != 'false') && '[]' || '[{"part":"perf"}]') }}`)
+    const parts = /\n {8}part: \[(.+)\]/.exec(linux)![1]!.split(', ')
+    expect(parts.filter((p) => !linux.includes(`{ part: ${p},`))).toEqual(['perf'])
+  })
+
   it('a candidate is sealed only after every other job passed, from job outputs, with no npm', () => {
     const jobs = jobsOf('verify.yml')
     const seal = jobs.get('seal')!

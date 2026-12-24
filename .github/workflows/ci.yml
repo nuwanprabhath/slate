@@ -1,8 +1,8 @@
 name: CI
 
-# - A pull request, a push to main and a push to ci/** run the whole gate (verify.yml): ci/** is how a work
-#   branch gets it without a pull request.
-# - A push to release/<version> runs the same gate and builds the packages beside it. release.yml signs and
+# - A push to main runs the whole gate (verify.yml). A pull request and a push to ci/**, which is how a work branch gets
+#   tested without one, run its essentials, or all of it when they touch what only it checks.
+# - A push to release/<version> runs the whole gate and builds the packages beside it. release.yml signs and
 #   publishes those, and only when every job here passed on the commit its tag names.
 on:
   push:

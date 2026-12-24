@@ -141,7 +141,8 @@ The pre-push hook (the main checkout's `check-push.mjs`) refuses to push main if
 It also refuses main until CI passed on the commit, or on the same merge before it was signed. The tests of a merge or a
 push run on GitHub, never on the maintainer's machine:
 1. `node scripts/test-merge.mjs <branch>` (anyone, agents too) pushes the merge of the branch into main to a throwaway
-   `ci/merge-*` branch, which is public, and follows the run (about 15 minutes).
+   `ci/merge-*` branch, which is public, and follows the run: the essentials, or the whole gate when the change touches
+   what only that checks (`scripts/ci/gate-scope.mjs`).
 2. `merge-wp.sh <branch>` works out the same merge commit, asks GitHub for its green run, and refuses without one. A new
    commit on main or on the branch needs a new run. `--local` runs the checks on this machine, for when GitHub is down.
 

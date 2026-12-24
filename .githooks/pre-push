@@ -29,7 +29,7 @@ if echo "$refs" | awk '$3 == "refs/heads/main" { found = 1 } END { exit !found }
   node "$main/tools/guards/quality-cadence.mjs" status || true
 fi
 # No test runs on this machine: main moves only to a commit GitHub's CI passed (.github/workflows/ci.yml runs the whole
-# gate on ci/**, release/** and pull requests). Any other branch may be pushed as it is.
+# gate on release/** and main, and what a merge needs on ci/**). Any other branch may be pushed as it is.
 while read -r _ sha ref _; do
   case "$sha" in '' | *[!0]*) ;; *) continue ;; esac
   [ "$ref" = refs/heads/main ] || continue
