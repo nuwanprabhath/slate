@@ -21,6 +21,8 @@ const GUARDED = [
   /^package\.json$/,
   /^\.github\/workflows\//,
   /^scripts\/agents\//,
+  // What a merge is tested with.
+  /^scripts\/ci\/gate-scope\.mjs$/,
   // The CLAUDE.md product rules' spec tests (red team re-run R3).
   /^packages\/[^/]+\/(test|e2e)\/spec\//,
   // The UI audit and reviewUi: an agent whose screen fails the audit must fix the screen, not the audit (phase 13).
