@@ -121,7 +121,7 @@ evidence and the seal. A check that fails on either Mac before then stops the re
 **Close agent sessions while this Mac builds a release.** They run as the same user, so one could change the copy.
 
 Everything is asked at the start, so nobody has to stay at the Mac: the version, and the Keychain dialog. Refuse a dialog
-that comes at any other time. The lead key signs a new key for this commit and version alone, and is let go. When this
+that comes at any other time. In a process that ends at once, the lead key signs a new key for this commit and version alone. When this
 Mac is first, that key signs the SHA-256 of every file, taken before any test ran, and is gone. The files travel in a draft release, which is never
 published. `mac-local.yml` takes them in only if the signature and every hash match; it installs nothing.
 
@@ -131,7 +131,7 @@ published. `mac-local.yml` takes them in only if the signature and every hash ma
 | The files change between the build and the signing | Hashed before the tests; the record goes to `release.mjs` over a pipe; checked again when taken in, by the candidate, and before signing. |
 | A signature is used for another commit or version, or one made for a merge or an unlock is used here | The approval names the commit and version, and starts with a line of its own. |
 | Git settings of the maintainer's repository (replaced objects, filters) put other files in the copy | The copy is a new repository, fetched from GitHub with no other settings. |
-| Other code reads the lead key, or the one it approved | `scripts/agents/sign-mac-build.mjs` holds them in a process that loads only `scripts/agents/`, and signs one record. The scripts around it are guard files. The lead key is not kept during the build. |
+| Other code reads the lead key, or the one it approved | `scripts/agents/sign-mac-build.mjs` reads the lead key in a process that ends at once; the one that waits holds only the approved key, and signs one record. Both load only `scripts/agents/` and refuse Node's debugger. The scripts around them are guard files. |
 | This Mac compiles another FIPS provider | It does not compile one: it copies CI's, and the build refuses any that does not match the pin. |
 
 Not covered: any program running as the maintainer, malware or an agent, can change what this Mac builds (D-15 in `docs/compliance/decisions.md`). It also compiles with

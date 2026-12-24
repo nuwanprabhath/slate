@@ -29,7 +29,7 @@ export const MAX_REQUEUES: number
 export function newestHeading(changelog: string): { version: string; dated: boolean } | null
 export function refusals(facts: Facts): string[]
 export function runVerdict(run: Pick<Run, 'conclusion'>, jobs: Job[]): { state: 'passed' | 'requeue' | 'failed'; jobs?: string[] }
-export function follow(o: { what: string; find: () => Run | null; jobsOf: (run: Run) => Job[]; requeue: (run: Run) => void; wait: () => Promise<void>; log: (line: string) => void; status?: (line: string) => void }): Promise<string | null>
+export function follow(o: { what: string; find: () => Run | null; jobsOf: (run: Run) => Job[] | null; requeue: (run: Run) => void; wait: () => Promise<void>; log: (line: string) => void; status?: (line: string) => void }): Promise<string | null>
 export type MacState = 'passed' | 'failed' | 'dropped' | 'waiting'
 export type Here = 'working' | 'passed' | 'failed' | null
 export function macNext(github: MacState, here: Here, requeues: number): 'stop' | 'done' | 'sign' | 'ask again' | 'wait' | 'give up'

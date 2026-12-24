@@ -213,7 +213,11 @@ async function main(sha, checkOnly) {
   }
   const notUploaded = await uploading
   if (failed.length > 0) {
-    if (uploading !== null) deleteDrafts(repository)
+    try {
+      if (uploading !== null) deleteDrafts(repository)
+    } catch {
+      // A failed check stays one without GitHub; the next release deletes the draft.
+    }
     say(`failed: ${failed.join(', ')}. The copy is kept in ${copy}`)
     return 1
   }

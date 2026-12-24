@@ -143,13 +143,21 @@ export function systemDeps(args) {
   }
 }
 
-/** Signs `message` with the lead key (merge-wp's confirmations). Asks the person, through the Keychain or a passphrase. */
+/** Any program of the same user can send SIGUSR1, and Node then opens its debugger, which reads all of its memory. */
+export const refuseDebugger = () => void process.on('SIGUSR1', () => {})
+
+/**
+ * Signs `message` with the lead key (merge-wp's confirmations). Asks the person, through the Keychain or a passphrase.
+ * Copies of the key stay in this process's memory: end it soon after.
+ */
 export async function signWithLeadKey(message, args = []) {
+  refuseDebugger()
   const key = await loadSigningKey(systemDeps(args))
   return sign(null, Buffer.from(message, 'utf8'), key).toString('base64')
 }
 
 async function main() {
+  refuseDebugger()
   const args = process.argv.slice(2)
   const deps = systemDeps(args)
   if (args[0] === '--init' || args[0] === '--rotate') {

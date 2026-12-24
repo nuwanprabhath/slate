@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -57,6 +57,26 @@ describe("the record of what the maintainer's Mac built", () => {
     const imports = [...read('scripts/agents/sign-mac-build.mjs').matchAll(/from '([^']+)'/g)].map((m) => m[1]!)
     expect(imports.filter((i) => !i.startsWith('node:'))).toEqual(['./review-gate.mjs', './unlock.mjs'])
     for (const f of ['scripts/release.mjs', 'scripts/mac-local.mjs', 'scripts/ci/mac-half.mjs']) expect(read(f), f).not.toMatch(/unlock\.mjs|signWithLeadKey/)
+  })
+
+  it('leaves the lead key to a process that ends at once, and neither lets a debugger in', async () => {
+    const script = read('scripts/agents/sign-mac-build.mjs')
+    // Only the --lead branch asks for it; the process that waits for the build is the other one.
+    const [lead, waiting] = script.slice(script.indexOf("=== '--lead'")).split('} else {')
+    expect(lead).toContain('signWithLeadKey(message)')
+    expect(waiting).toContain('signLeadApart')
+    expect(waiting).not.toContain('signWithLeadKey')
+    const signalled = (first: string) =>
+      new Promise<string>((resolve) => {
+        const child = spawn(process.execPath, ['--input-type=module', '-e', `import { refuseDebugger } from ${JSON.stringify(pathToFileURL(join(__dirname, '../../scripts/agents/unlock.mjs')).href)}; ${first}; console.log('up'); setTimeout(() => {}, 1500)`], { env: { PATH: process.env.PATH } })
+        let said = ''
+        child.stderr.on('data', (d) => void (said += String(d)))
+        child.stdout.once('data', () => child.kill('SIGUSR1'))
+        child.on('close', () => resolve(said))
+      })
+    const [open1, refused] = await Promise.all([signalled(''), signalled('refuseDebugger()')])
+    expect(open1).toMatch(/Debugger listening|address already in use/)
+    expect(refused).toBe('')
   })
 
   it('is refused when it names a file the macOS half does not make', async () => {

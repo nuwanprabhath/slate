@@ -79,6 +79,11 @@ export async function follow({ what, find, jobsOf, requeue, wait, log, status = 
       continue
     }
     const jobs = jobsOf(run)
+    // No answer is not a run without jobs, which reads as a failure.
+    if (jobs === null) {
+      await wait()
+      continue
+    }
     if (run.status !== 'completed') {
       const waiting = jobs.filter((j) => j.status === 'queued').map((j) => j.name)
       const line = `${what}: ${String(jobs.filter((j) => j.status === 'completed').length)} of ${String(jobs.length)} jobs done${waiting.length > 0 ? `; waiting for a machine: ${waiting.join(', ')}` : ''}`
@@ -332,7 +337,7 @@ async function main(argv) {
   }
 
   const wait = () => new Promise((resolve) => setTimeout(resolve, POLL_MS))
-  const jobsOf = (r) => api(`repos/${repository}/actions/runs/${String(r.id)}/jobs?filter=latest&per_page=100`)?.jobs ?? []
+  const jobsOf = (r) => api(`repos/${repository}/actions/runs/${String(r.id)}/jobs?filter=latest&per_page=100`)?.jobs ?? null
   // Nobody may be at the Mac: a request that fails is made again at the next look, not the end of the release.
   const requeue = (r) => {
     const asked = run('gh', ['run', 'rerun', String(r.id), '--failed', '--repo', repository])
@@ -372,15 +377,20 @@ async function main(argv) {
     const { deleteDrafts } = await import('./mac-local.mjs')
     const look = () => {
       try {
-        return macState({ sha, version, repository }, (path) => api(path) ?? { workflow_runs: [], jobs: [] })
+        return macState({ sha, version, repository }, (path) => {
+          const answer = api(path)
+          if (answer === null) throw new Error('GitHub did not answer')
+          return answer
+        })
       } catch {
+        // Looked at again at the next poll.
         return null
       }
     }
     // An earlier try can have ended with only the wait for a Mac given up.
     const last = newestRun('ci.yml', branch)
     if (last?.conclusion === 'failure' && look()?.state !== 'failed') {
-      const { jobs } = runVerdict(last, jobsOf(last))
+      const { jobs } = runVerdict(last, jobsOf(last) ?? [])
       if (jobs.length > 0 && jobs.every((j) => j.endsWith(WAIT_JOB))) requeue(last)
     }
     const alone = approver === null || look()?.state === 'passed'

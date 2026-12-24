@@ -193,6 +193,14 @@ describe('waiting for CI', () => {
     expect(said).toEqual(['CI: waiting for GitHub to start it', 'CI: running', 'CI: running'])
   })
 
+  it('looks again when GitHub does not say which jobs there are', async () => {
+    const answers = [null, null, [job('mac', 'cancelled', 0)]]
+    const runs = [ended('failure'), ended('failure'), ended('failure'), ended('success')]
+    let requeued = 0
+    const why = await follow({ what: 'CI', find: () => runs.shift() ?? ended('success'), jobsOf: () => (answers.length > 0 ? answers.shift()! : []), requeue: () => void requeued++, wait: () => Promise.resolve(), log: () => {} })
+    expect({ why, requeued }).toEqual({ why: null, requeued: 1 })
+  })
+
   it('stops at a real failure without a re-run, and names the job', async () => {
     const r = await play([ended('failure')], [job('e2e', 'failure')])
     expect(r.requeued).toBe(0)
