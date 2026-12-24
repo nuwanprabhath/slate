@@ -35,12 +35,12 @@
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/source-serif-4": "^5.3.2",
     "electron-updater": "6.8.11",
-    "loro-crdt": "^1.20.0",
+    "loro-crdt": "^1.21.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@playwright/test": "^1.66.0",
     "@slate/core": "*",
     "@slate/editor": "*",
@@ -54,7 +54,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "cross-env": "^10.1.0",
-    "electron": "^45.8.0",
+    "electron": "^45.8.1",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "hash-wasm": "4.13.0",
