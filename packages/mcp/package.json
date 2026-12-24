@@ -5,9 +5,9 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@slate/core": "*",
-    "loro-crdt": "^1.20.0",
+    "loro-crdt": "^1.21.1",
     "zod": "^4.6.7"
   }
 }
