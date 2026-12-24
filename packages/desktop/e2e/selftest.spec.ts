@@ -2,7 +2,8 @@
 // build ignores the fault hook) is the unit test in src/main/testHooks.test.ts plus e2e-packaged.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { expect, launchApp, test, unlockWith } from './fixtures'
@@ -43,11 +44,20 @@ async function refusals(page: Page): Promise<string[]> {
 }
 
 test.describe('power-up self-test', () => {
+  // The folder every corrupted start opens: an encrypted vault from one good start, copied for each.
+  let seeded = ''
+  const seedVault = async (): Promise<string> => {
+    if (seeded !== '') return seeded
+    const dir = mkdtempSync(join(tmpdir(), 'slate-e2e-'))
+    const seed = await launchApp(dir, { SLATE_TEST_ENCRYPT_PASSWORD: PASSWORD })
+    await expect(seed.page.getByTestId('lock-screen')).toBeVisible()
+    await seed.app.close()
+    return (seeded = dir)
+  }
+
   for (const id of CORRUPT) {
     test(`T-POST-10 ${id} corrupted: no note is opened, nothing in the data folder changes, every channel refuses`, async ({ userData }) => {
-      const seed = await launchApp(userData, { SLATE_TEST_ENCRYPT_PASSWORD: PASSWORD })
-      await expect(seed.page.getByTestId('lock-screen')).toBeVisible()
-      await seed.app.close()
+      cpSync(await seedVault(), userData, { recursive: true, verbatimSymlinks: true })
       const before = snapshot(userData)
       expect([...before.keys()]).toContain('vault.json')
 

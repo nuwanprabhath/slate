@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { FAKE_ED25519_PKCS8_B64 } from './fakeHybridKey'
 import {
   HYBRID3_ALG,
@@ -135,13 +135,32 @@ function run(dir: string, k: SignerKeys, pinned: string, extra: Record<string, s
   return spawnSync(process.execPath, [SCRIPT, dir, '--pinned', pinnedFile], { env: signerEnv(k, extra), encoding: 'utf8' })
 }
 
+type Signed = ReturnType<typeof release> & { k: SigningKeys; out: ReturnType<typeof run> }
+let signed: Signed | undefined
+afterAll(() => {
+  if (signed) rmSync(signed.dir, { recursive: true, force: true })
+})
+
+/** A copy of one release signed with every key: SLH-DSA takes seconds to sign, so the tests that only read the result share it. */
+function signedRelease(): Signed {
+  if (!signed) {
+    const made = release()
+    const k = keys()
+    const out = run(made.dir, k, pinnedSource(k))
+    const dir = mkdtempSync(join(tmpdir(), 'slate-signed-'))
+    cpSync(made.dir, dir, { recursive: true })
+    signed = { ...made, dir, k, out }
+  }
+  const dir = tempDir()
+  cpSync(signed.dir, dir, { recursive: true })
+  return { ...signed, dir }
+}
+
 const signatureFiles = (dir: string) => readdirSync(dir).filter((n) => n.endsWith('.sig'))
 
 describe('scripts/sign-update.mjs', () => {
   it('writes .sig files the app verifies: the feed, each artefact and the SBOM', () => {
-    const { dir, sha } = release()
-    const k = keys()
-    const out = run(dir, k, pinnedSource(k))
+    const { dir, sha, k, out } = signedRelease()
     expect(out.status, out.stderr).toBe(0)
     const feed = readFileSync(join(dir, 'latest-linux.yml'))
     expect(() => verifyDetached(manifestMessage('latest-linux.yml', feed), readFileSync(join(dir, 'latest-linux.yml.sig'), 'utf8'), [k.v1])).not.toThrow()
@@ -182,9 +201,7 @@ describe('scripts/sign-update.mjs', () => {
   })
 
   it('T-PQ-A3-01: signs a release with both files, and signature.ts verifies each .pq.sig with the pinned hybrid key', () => {
-    const { dir, sha } = release()
-    const k = keys()
-    const out = run(dir, k, pinnedSource(k))
+    const { dir, sha, k, out } = signedRelease()
     expect(out.status, out.stderr).toBe(0)
     const names = ['latest-linux.yml', 'Slate-0.2.0-linux-amd64.deb', 'slate-sbom.cdx.json']
     expect(signatureFiles(dir).sort()).toEqual(names.flatMap((n) => [`${n}.pq.sig`, `${n}.pq3.sig`, `${n}.sig`]).sort())
@@ -256,9 +273,7 @@ describe('scripts/sign-update.mjs', () => {
   })
 
   it('T-PQ-V3-01: signs every file with a .pq3.sig that signature.ts verifies with the pinned v3 key, all three components bound to it', () => {
-    const { dir, sha } = release()
-    const k = keys()
-    const out = run(dir, k, pinnedSource(k))
+    const { dir, sha, k, out } = signedRelease()
     expect(out.status, out.stderr).toBe(0)
     const keyId = pinnedKeyId(k.v3)
     expect(out.stdout).toContain(`v3 key ${keyId} (.pq3.sig)`)
@@ -273,9 +288,7 @@ describe('scripts/sign-update.mjs', () => {
   }, 60_000)
 
   it('T-PQ-V3-04: rollover: an install pinning the v2 key updates into the signed release through .pq.sig, one pinning the v3 key through .pq3.sig, and without .pq3.sig only the old one does', async () => {
-    const { dir, sha } = release()
-    const k = keys()
-    const out = run(dir, k, pinnedSource(k))
+    const { dir, sha, k, out } = signedRelease()
     expect(out.status, out.stderr).toBe(0)
     const found = { version: '0.2.0', files: [{ url: 'Slate-0.2.0-linux-amd64.deb', sha512: sha, size: 9 }] }
     const install = (pin: PinnedUpdateKey, fetched: string[] = []) =>

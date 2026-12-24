@@ -108,8 +108,9 @@ test('Re-arrange boxes lines up a crooked column and leaves the box beside it', 
 test('a box with empty lines keeps its height once scrolled out of view', async ({ page }) => {
   const a = await boxWithText(page, 100, 100, 'first line\n\n\n\nlast line')
   const height = (await rect(a)).height
-  // Each new box lengthens the canvas by 400px, until the first is well off screen.
-  for (let y = 600; y <= 2600; y += 400) await boxWithText(page, 500, y, 'further down')
+  // Each new box lengthens the canvas to 400px below it, until the first is well off screen. A step of 400 would click
+  // just past the edge, which Playwright retries for 3 s.
+  for (let y = 600; y <= 2500; y += 380) await boxWithText(page, 500, y, 'further down')
   await expect(a.getByTestId('box-static')).toHaveCount(1)
   expect((await rect(a)).height).toBe(height)
 })
