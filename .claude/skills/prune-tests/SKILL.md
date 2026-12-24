@@ -29,6 +29,7 @@ gh run download <run id> -n test-stats -D <dir>     # <dir>/ci is a measure.mjs 
 Put `ci` at `.agent-reports/test-stats/before` and `overlap` at `.agent-reports/test-stats/overlap`. After the changes push
 `measure/after`, put its `ci` at `after` and its `overlap/union.json` over the first one's (which keeps its
 `union.before.json`), then run `compare.mjs` and `overlap.mjs lost` here: they only read. Delete both branches at the end.
+The overlap machine has no times, so `files.md` from GitHub says 0.0 s everywhere: take the times from `ci/slowest.md`.
 
 `measure.mjs <label> [layers]` does the same on this machine, for one layer or without GitHub.
 
