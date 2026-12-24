@@ -1174,7 +1174,9 @@ void app.whenReady().then(async () => {
     // asking the windows to write what they still held, so the last edit never reached the store.
     await runShutdown(
       {
-        flushRenderer: () => flushWindows(),
+        // The lock and self-test screens hold no edits and never answer: asking them takes the whole deadline. An unlock
+        // under way still gets it, to finish in.
+        flushRenderer: () => (servicesOpen() || vault.state === 'unlocking' ? flushWindows() : Promise.resolve()),
         allowWrites: (on) => {
           flushing = on
         },

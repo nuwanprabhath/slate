@@ -303,6 +303,8 @@ async function openMk(header: VaultHeader, secret: MigrationSecret, opts: WeakKd
   }
 }
 
+const REPLACE_TRIES = 5
+
 /**
  * §7.1–7.4: "Encrypt my notes", joining an encrypted remote, and later header changes. Remote
  * first, local second: a device that loses the race to claim the remote joins instead, before its
@@ -828,7 +830,10 @@ export class Migration {
     if (await readRekeyRecord(this.deps.dataDir)) throw new Error('Let the key change finish syncing first')
     await this.deps.pauseSync?.()
     try {
-      if (!(await remote.replaceHistory())) throw new Error('The sync folder changed meanwhile; try again')
+      // Refused when another device synced since the fetch; each try starts from what that device pushed.
+      let replaced = false
+      for (let i = 0; i < REPLACE_TRIES && !replaced; i++) replaced = await remote.replaceHistory()
+      if (!replaced) throw new Error('The sync folder changed meanwhile; try again')
       await this.deps.closeServices()
       deleteClones(join(this.deps.dataDir, 'git-sync'))
       resetSyncBookkeeping(dbFile, keyRing.get('lk'))

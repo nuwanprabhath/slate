@@ -68,12 +68,15 @@ export function runVerdict(run, jobs) {
 /** Follows the run `find` returns to its end, asking again for machines that never came. Resolves null, or why it stopped. */
 export async function follow({ what, find, jobsOf, requeue, wait, log, status = () => {} }) {
   let missing = 0
+  let silent = false
   let requeues = 0
   let shown = ''
   for (;;) {
     const run = find()
     // Undefined: GitHub did not answer, which says nothing about the run.
     if (run === undefined) {
+      if (!silent) log(`${what}: GitHub does not answer; asking until it does (is this Mac online, and is \`gh auth status\` fine?)`)
+      silent = true
       await wait()
       continue
     }
@@ -84,6 +87,7 @@ export async function follow({ what, find, jobsOf, requeue, wait, log, status = 
       continue
     }
     missing = 0
+    silent = false
     const jobs = jobsOf(run)
     // No answer is not a run without jobs, which reads as a failure.
     if (jobs === null) {
@@ -393,7 +397,6 @@ async function main(argv) {
           return answer
         })
       } catch {
-        // Looked at again at the next poll.
         return null
       }
     }
@@ -413,14 +416,15 @@ async function main(argv) {
         deleteDrafts(repository)
         return refused
       }
-      const before = newestRun(LOCAL_MAC, branch, 'workflow_dispatch')?.id
+      let before
+      while ((before = newestRun(LOCAL_MAC, branch, 'workflow_dispatch')) === undefined) await wait()
       const sent = run('gh', ['workflow', 'run', LOCAL_MAC, '--repo', repository, '--ref', branch, '--json'], { input: JSON.stringify({ record: here.record, approval }) })
       if (!sent.ok) return sent.err
       const why = await follow({
         what: 'Taking in what this Mac built',
         find: () => {
           const r = newestRun(LOCAL_MAC, branch, 'workflow_dispatch')
-          return r?.id === before ? null : r
+          return r !== undefined && r?.id === before?.id ? null : r
         },
         jobsOf,
         requeue,

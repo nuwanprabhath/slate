@@ -210,7 +210,10 @@ test.describe.serial('C9: key rotation and FIPS conversion across two devices', 
       return { oldReachable: before.filter((c) => now.has(c)).length, roots: roots.length, rootSubject }
     }
     const REPLACED = { oldReachable: 0, roots: 1, rootSubject: 'slate: encrypted (history replaced)' }
-    await expect.poll(replaced, { timeout: 60_000 }).toEqual(REPLACED)
+    // With what the button answered, so a refusal says why. After a success the window reloads: no section, or no page to
+    // ask for a moment.
+    const answer = async () => (await a.getByTestId('security-keys-message').allTextContents().catch(() => [])).filter((t) => t !== '' && !t.startsWith('The sync history now holds'))
+    await expect.poll(async () => ({ ...replaced(), refused: await answer() }), { timeout: 60_000 }).toEqual({ ...REPLACED, refused: [] })
     await expect(a.getByTestId('canvas')).toContainText(MARKER, { timeout: 15_000 })
     await createBoxAt(b, 320, 460)
     await b.keyboard.type('AFTER-HISTORY-REPLACED')

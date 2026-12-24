@@ -196,8 +196,11 @@ describe('waiting for CI', () => {
   it('outlasts any number of unanswered questions, and still ends when GitHub says there is no run', async () => {
     const away = Array.from({ length: 50 }, () => undefined)
     const script = [...away, ended(null), ...away, ended('success')]
-    const ask = (find: () => Run | null | undefined) => follow({ what: 'CI', find, jobsOf: () => [], requeue: () => {}, wait: () => Promise.resolve(), log: () => {} })
+    const said: string[] = []
+    const ask = (find: () => Run | null | undefined) => follow({ what: 'CI', find, jobsOf: () => [], requeue: () => {}, wait: () => Promise.resolve(), log: (line) => void said.push(line) })
     expect(await ask(() => script.shift())).toBeNull()
+    // Said once each time GitHub goes quiet, not at every poll.
+    expect(said.filter((line) => line.includes('does not answer'))).toHaveLength(2)
     expect(await ask(() => null)).toBe('GitHub started no CI')
   })
 

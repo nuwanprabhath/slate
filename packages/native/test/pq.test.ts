@@ -124,7 +124,8 @@ describe('PQ-A1: ML-DSA verification in @slate/native', () => {
     const real = existsSync(libcrypto) ? check() : { status: 0, stdout: 'defines ossl_ml_dsa_verify, ossl_ml_kem_encap_seed', stderr: '' }
     expect(real.status, real.stderr).toBe(0)
     expect(real.stdout).toMatch(/defines ossl_ml_dsa_verify, ossl_ml_kem_encap_seed/)
-  })
+    // nm reads the whole library: under a second, but over the default 5 s on a busy machine with a cold disk cache.
+  }, 30_000)
 })
 
 const slhCases = slhSigVerCases()

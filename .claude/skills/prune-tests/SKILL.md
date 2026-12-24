@@ -19,10 +19,19 @@ allow" before deciding anything.
 
 ## 0. Measure first
 
+Measure on GitHub, never on the maintainer's Mac, where a virus scanner or another agent changes every time:
+
 ```sh
-node .claude/skills/prune-tests/measure.mjs before                 # unit, main, guards, e2e, one at a time
-node .claude/skills/prune-tests/measure.mjs before unit main       # just these layers
+git push origin HEAD:refs/heads/measure/before      # .github/workflows/measure-tests.yml: each layer and the overlap on its own machine
+gh run download <run id> -n test-stats -D <dir>     # <dir>/ci is a measure.mjs label, <dir>/overlap what `overlap.mjs files` writes
 ```
+
+Put `ci` at `.agent-reports/test-stats/before` and `overlap` at `.agent-reports/test-stats/overlap`. After the changes push
+`measure/after`, put its `ci` at `after` and its `overlap/union.json` over the first one's (which keeps its
+`union.before.json`), then run `compare.mjs` and `overlap.mjs lost` here: they only read. Delete both branches at the end.
+The overlap machine has no times, so `files.md` from GitHub says 0.0 s everywhere: take the times from `ci/slowest.md`.
+
+`measure.mjs <label> [layers]` does the same on this machine, for one layer or without GitHub.
 
 | Layer | What runs | Time (M-series Mac, 0.6.3) |
 | --- | --- | --- |
@@ -34,7 +43,7 @@ node .claude/skills/prune-tests/measure.mjs before unit main       # just these 
 The script writes `.agent-reports/test-stats/before/`, which holds `summary.json`, each layer's
 per-file and per-test seconds, and `slowest.md`. That folder is gitignored.
 
-- Nothing else may run on the machine meanwhile: no agents, no second suite, no `ui:review`. Other
+- When it runs on this machine, nothing else may run meanwhile: no agents, no second suite, no `ui:review`. Other
   load makes the times noise.
 - Read `slowest.md`. The time is never spread evenly, and the top 25 files of each layer usually
   hold most of it.
@@ -186,7 +195,7 @@ For each candidate, pick one of these, in this order of preference:
 ## 6. Measure again and report
 
 ```sh
-node .claude/skills/prune-tests/measure.mjs after
+git push origin HEAD:refs/heads/measure/after               # as in step 0
 node .claude/skills/prune-tests/compare.mjs before after   # writes after/compare.md
 node .claude/skills/prune-tests/overlap.mjs lost
 ```
