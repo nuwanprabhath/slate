@@ -164,6 +164,9 @@ jobs:
         env:
           # Review F9: a name of its own for each part, because the evidence job puts every report in one folder.
           SLATE_TEST_REPORT: ${{ github.workspace }}/test-reports/playwright-${{ matrix.part }}.json
+          # Playwright splits by number of tests, and the UI scenarios at the end of the list take four times as long as the
+          # rest. With equal parts the last ran 722 s of tests and the first 203 s; so, about 420 s each (0.10.1).
+          PWTEST_SHARD_WEIGHTS: '47:34:19'
           # xvfb is a virtual display nobody sees, so the window can be shown there (see src/main/index.ts).
           SLATE_E2E_SHOW: 1
 
