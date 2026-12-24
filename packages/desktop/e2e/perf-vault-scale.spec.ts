@@ -26,6 +26,9 @@ import { assertFirstSyncCost, assertResponsive, measureDuringSync, ROUND_TRIP_MS
  */
 const PAGES = 500
 
+/** A main-process stall this long is the app's, never a pause of the machine: it is not measured again. */
+const PAUSE_MS = 1_000
+
 const root = mkdtempSync(join(tmpdir(), 'slate-e2e-vault-scale-'))
 const bare = join(root, 'notes.git')
 const apps: ElectronApplication[] = []
@@ -85,14 +88,16 @@ test.describe.serial(`typing while a ${String(PAGES)}-page vault syncs`, () => {
   // keeps answering within 100 ms while the user types. Red on `main` before B3 (6.7 s at 500 pages).
   test(`D4/B3: keys stay within the product budget and main answers within 100 ms while a ${String(PAGES)}-page vault syncs`, async () => {
     test.setTimeout(600_000)
-    // Asserted on the slowest of about 250 answers, so one pause of the machine is a miss (54 and 168 ms on two CI runs,
+    // Asserted on the slowest of about 250 answers, so one pause of the machine can miss it (168 ms on one CI run,
     // against 3 to 18 ms on six others). As for the page-open budget, a miss is measured again, up to 3 syncs, and the
-    // best is held to the limit: a scan that blocks main (B3) does so in every sync.
+    // best is held to the limit. Only a short miss: a scan (6.7 s before B3) fails at once, even if it is only in the first sync.
     let best = await measureDuringSync(page, 'click')
-    for (let again = 0; again < 2 && best.roundTrips.max >= ROUND_TRIP_MS; again++) {
+    const pause = (m: typeof best) => m.roundTrips.max >= ROUND_TRIP_MS && m.roundTrips.max < PAUSE_MS && m.report.pushed < PAGES
+    for (let again = 0; again < 2 && pause(best); again++) {
       console.log(`slowest round trip ${best.roundTrips.max.toFixed(1)} ms; measuring another sync`)
       const next = await measureDuringSync(page, 'click')
-      if (next.roundTrips.max < best.roundTrips.max) best = next
+      // A longer stall in a later sync is not a pause either: it becomes the one asserted.
+      if (next.roundTrips.max < best.roundTrips.max || next.roundTrips.max >= PAUSE_MS || next.report.pushed >= PAGES) best = next
     }
     assertResponsive(best, PAGES)
   })
