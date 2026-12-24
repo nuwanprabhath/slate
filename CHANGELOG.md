@@ -6,6 +6,10 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-24
+
+A fix for a window that could stay hidden, and Dependabot's updates (#32, #33).
+
 ### Fixed
 
 - A window whose first frame is never announced is shown a second after its page has loaded, instead of staying hidden.
