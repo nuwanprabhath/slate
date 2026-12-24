@@ -193,6 +193,14 @@ describe('waiting for CI', () => {
     expect(said).toEqual(['CI: waiting for GitHub to start it', 'CI: running', 'CI: running'])
   })
 
+  it('outlasts any number of unanswered questions, and still ends when GitHub says there is no run', async () => {
+    const away = Array.from({ length: 50 }, () => undefined)
+    const script = [...away, ended(null), ...away, ended('success')]
+    const ask = (find: () => Run | null | undefined) => follow({ what: 'CI', find, jobsOf: () => [], requeue: () => {}, wait: () => Promise.resolve(), log: () => {} })
+    expect(await ask(() => script.shift())).toBeNull()
+    expect(await ask(() => null)).toBe('GitHub started no CI')
+  })
+
   it('looks again when GitHub does not say which jobs there are', async () => {
     const answers = [null, null, [job('mac', 'cancelled', 0)]]
     const runs = [ended('failure'), ended('failure'), ended('failure'), ended('success')]

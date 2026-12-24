@@ -66,6 +66,9 @@ describe("the record of what the maintainer's Mac built", () => {
     expect(lead).toContain('signWithLeadKey(message)')
     expect(waiting).toContain('signLeadApart')
     expect(waiting).not.toContain('signWithLeadKey')
+    // From their first moment, before any script has loaded.
+    expect(script).toContain("['--disable-sigusr1', self, '--lead']")
+    expect(read('scripts/release.mjs')).toMatch(/\['--disable-sigusr1', fileURLToPath\(new URL\('\.\/agents\/sign-mac-build\.mjs'/)
     const signalled = (first: string) =>
       new Promise<string>((resolve) => {
         const child = spawn(process.execPath, ['--input-type=module', '-e', `import { refuseDebugger } from ${JSON.stringify(pathToFileURL(join(__dirname, '../../scripts/agents/unlock.mjs')).href)}; ${first}; console.log('up'); setTimeout(() => {}, 1500)`], { env: { PATH: process.env.PATH } })

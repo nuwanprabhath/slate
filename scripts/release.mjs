@@ -72,12 +72,18 @@ export async function follow({ what, find, jobsOf, requeue, wait, log, status = 
   let shown = ''
   for (;;) {
     const run = find()
+    // Undefined: GitHub did not answer, which says nothing about the run.
+    if (run === undefined) {
+      await wait()
+      continue
+    }
     if (run === null) {
       if (++missing > RUN_APPEARS_POLLS) return `GitHub started no ${what}`
       status(`${what}: waiting for GitHub to start it`)
       await wait()
       continue
     }
+    missing = 0
     const jobs = jobsOf(run)
     // No answer is not a run without jobs, which reads as a failure.
     if (jobs === null) {
@@ -263,7 +269,7 @@ async function facts(sha, slow) {
  */
 async function approveMacBuild({ repository, sha, version }) {
   log(`Allow the Keychain dialog: it approves what this Mac builds of Slate ${version} at ${sha.slice(0, 12)}, and nothing else`)
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./agents/sign-mac-build.mjs', import.meta.url)), repository, sha, version])
+  const child = spawn(process.execPath, ['--disable-sigusr1', fileURLToPath(new URL('./agents/sign-mac-build.mjs', import.meta.url)), repository, sha, version])
   process.on('exit', () => child.kill())
   let err = ''
   child.stderr.setEncoding('utf8').on('data', (d) => void (err += d))
@@ -343,7 +349,11 @@ async function main(argv) {
     const asked = run('gh', ['run', 'rerun', String(r.id), '--failed', '--repo', repository])
     if (!asked.ok) log(`GitHub did not take the request: ${asked.err}`)
   }
-  const newestRun = (workflow, ref, event = 'push') => api(`repos/${repository}/actions/workflows/${workflow}/runs?head_sha=${sha}&branch=${encodeURIComponent(ref)}&event=${event}&per_page=1`)?.workflow_runs[0] ?? null
+  /** Null when there is none, undefined when GitHub did not answer. */
+  const newestRun = (workflow, ref, event = 'push') => {
+    const answer = api(`repos/${repository}/actions/workflows/${workflow}/runs?head_sha=${sha}&branch=${encodeURIComponent(ref)}&event=${event}&per_page=1`)
+    return answer === null ? undefined : (answer.workflow_runs[0] ?? null)
+  }
   /** What `ask` returns, asked again for ten minutes while it throws: GitHub or the network was away. */
   const persist = async (what, ask) => {
     for (let i = 1; ; i++) {
@@ -419,7 +429,7 @@ async function main(argv) {
       })
       if (why !== null) return why
       const github = newestRun('mac.yml', branch)
-      if (github !== null && github.status !== 'completed') run('gh', ['run', 'cancel', String(github.id), '--repo', repository])
+      if (github && github.status !== 'completed') run('gh', ['run', 'cancel', String(github.id), '--repo', repository])
       return null
     }
     const mac = followMac({ look, here, requeue, sign, stopHere: here.stop, wait, log })

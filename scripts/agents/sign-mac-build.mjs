@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Approves, for one release, the packages the maintainer's Mac is about to build (scripts/mac-local.mjs).
 //
-//   node scripts/agents/sign-mac-build.mjs <repository> <commit> <version>       (scripts/release.mjs starts it)
+//   node --disable-sigusr1 scripts/agents/sign-mac-build.mjs <repository> <commit> <version>
+//
+// scripts/release.mjs starts it. The flag refuses Node's debugger from the first moment, before refuseDebugger can.
 //
 // The Keychain asks once, at the start of a release, so that nobody has to wait at the Mac. A process of its own,
 // which ends at once, has the lead key sign a new key that counts for this repository, commit and version only. The new
@@ -31,7 +33,7 @@ export async function approveBuilder({ repository, commit, version }, signLead) 
 const self = fileURLToPath(import.meta.url)
 /** The lead key's signature over a builder message, from a process that ends with it: this one lives for the whole build. */
 const signLeadApart = (message) =>
-  Promise.resolve(execFileSync(process.execPath, [self, '--lead'], { input: message, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] }))
+  Promise.resolve(execFileSync(process.execPath, ['--disable-sigusr1', self, '--lead'], { input: message, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] }))
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
   refuseDebugger()
