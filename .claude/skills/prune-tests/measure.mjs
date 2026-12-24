@@ -9,7 +9,8 @@
 //   unit    `npm test`: the packages/*/vitest.config.ts projects
 //   main    `npm run test:main`: packages/desktop/src/main under Electron's Node
 //   guards  `npm run guards`: tools/guards and the lint rules' tests
-//   e2e     `npm run e2e`: builds, then Playwright (packages/desktop/e2e, UI scenarios included)
+//   e2e     builds, then Playwright (packages/desktop/e2e, UI scenarios included), without the `perf` project: its specs
+//           measure time themselves, so they run alone and are never pruned
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -85,7 +86,7 @@ const LAYERS = {
     const build = run('npx', ['electron-vite', 'build'], { cwd: DESKTOP })
     if (build.status !== 0) return { ...build, buildFailed: true }
     const report = join(out, 'e2e.json')
-    const result = run('npx', ['playwright', 'test', '--reporter=json'], { cwd: DESKTOP, env: { PLAYWRIGHT_JSON_OUTPUT_NAME: report } })
+    const result = run('npx', ['playwright', 'test', '--project=parallel', '--project=os-shared', '--reporter=json'], { cwd: DESKTOP, env: { PLAYWRIGHT_JSON_OUTPUT_NAME: report } })
     if (existsSync(report)) result.parsed = fromPlaywright(report)
     return { ...result, buildSeconds: build.seconds }
   },
