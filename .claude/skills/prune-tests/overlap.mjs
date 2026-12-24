@@ -48,9 +48,13 @@ const LAYER = {
   main: { config: 'vitest.main.config.ts', cmd: join(ROOT, 'node_modules', '.bin', 'electron'), env: { ELECTRON_RUN_AS_NODE: '1' }, jobs: Math.min(jobs, 2), owns: (f) => f.startsWith('packages/desktop/src/main/') },
 }
 
+const written = new Set()
 /** The package's pinned config with the coverage hook added, written outside the repo's tracked files. */
 function wrappedConfig(pkgDir, config) {
   const path = join(OUT, 'tmp', 'configs', `${slug(relative(ROOT, join(pkgDir, config)))}.mjs`)
+  // Once: runs side by side share it, and one would read it half-written.
+  if (written.has(path)) return path
+  written.add(path)
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, [
     "import { mergeConfig } from 'vitest/config'",
@@ -146,7 +150,8 @@ function covered(key, testFile, extra = []) {
       }
       rmSync(dir, { recursive: true, force: true })
       if (Object.keys(cover).length === 0) console.error(`\noverlap: no coverage for ${key} (exit ${code})\n${err}`)
-      else if (code !== 0) console.error(`\noverlap: ${key} exited ${code} (failing tests still give coverage, but less: check it)`)
+      if (code !== 0) process.exitCode = 1
+      if (Object.keys(cover).length > 0 && code !== 0) console.error(`\noverlap: ${key} exited ${code} (failing tests still give coverage, but less: check it)`)
       writeFileSync(cache, JSON.stringify(cover))
       resolve(cover)
     })
