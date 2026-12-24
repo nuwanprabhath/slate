@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // The macOS half of a release candidate, done on the maintainer's Mac: what mac.yml does, from a fresh copy of the commit.
 //
-//   node scripts/mac-local.mjs <commit> [--check]
+//   node scripts/mac-local.mjs <commit> [--check]      (a commit GitHub has)
 //
 // scripts/release.mjs starts it beside GitHub's own Macs. It builds the packages, hashes them before any test runs, puts
 // them in a draft release while the checks run, and hands the record of what it made to release.mjs, which has the
-// maintainer sign it (scripts/ci/mac-half.mjs says what that signature is for). A failed check deletes the draft.
+// approved key sign it (scripts/agents/sign-mac-build.mjs). A failed check deletes the draft.
 // `--check` builds and tests only: nothing leaves this Mac.
 //
-// Exit codes: 0 every check passed, 1 a check failed, 3 this Mac cannot do it (a tool is missing).
+// Exit codes: 0 every check passed, 1 a check failed, 3 this Mac cannot do it (a tool is missing, no way to GitHub).
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statfsSync } from 'node:fs'
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,6 +70,27 @@ export function cleanEnv(env) {
 }
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+/**
+ * Git for the copy, which must hold the commit's own files. A worktree of the maintainer's repository would obey its
+ * replaced objects and its filters, and git's own settings can name a filter too: either can put other files there.
+ */
+const cleanGit = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...cleanEnv(process.env), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0' } }).trim()
+export function freshCopy(copy, url, sha) {
+  mkdirSync(copy, { recursive: true })
+  cleanGit(copy, 'init', '--quiet', '--template=')
+  cleanGit(copy, 'fetch', '--quiet', '--no-tags', '--depth=1', url, sha)
+  cleanGit(copy, 'checkout', '--quiet', '--detach', sha)
+  if (cleanGit(copy, 'rev-parse', 'HEAD') !== sha || cleanGit(copy, 'status', '--porcelain') !== '') throw new Error(`the copy in ${copy} is not ${sha}`)
+}
+/** Whether another build is using the folder each start clears. */
+function busy(pidFile) {
+  try {
+    process.kill(Number(readFileSync(pidFile, 'utf8')), 0)
+    return true
+  } catch {
+    return false
+  }
+}
 const say = (line) => console.log(`this Mac: ${line}`)
 /** @type {import('node:child_process').ChildProcess | null} */
 let current = null
@@ -127,21 +148,19 @@ async function main(sha, checkOnly) {
   const root = git('rev-parse', '--path-format=absolute', '--git-common-dir').replace(/\/\.git$/, '')
   const fips = join(root, 'packages/native/fips/darwin-arm64')
   const env = cleanEnv(process.env)
-  const missing = lacks(fips, env)
+  const base = join(homedir(), 'Library/Caches/slate-mac-build')
+  const pidFile = join(base, 'pid')
+  const missing = [...lacks(fips, env), ...(busy(pidFile) ? ['another build is running here'] : [])]
   if (missing.length > 0) {
     say(`cannot do the macOS half: ${missing.join('; ')}`)
     return UNABLE
   }
   // Outside the repository, so that a package missing from the copy is not found in the checkout around it.
-  const base = join(homedir(), 'Library/Caches/slate-mac-build')
   const copy = join(base, sha.slice(0, 12))
   const logs = join(root, '.agent-reports/mac-local', sha.slice(0, 12))
-  const repository = checkOnly ? '' : execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], { encoding: 'utf8' }).trim()
+  const repository = execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], { encoding: 'utf8' }).trim()
   // This copy, and any a failed try kept to be looked at.
-  const discard = () => {
-    rmSync(base, { recursive: true, force: true })
-    git('-C', root, 'worktree', 'prune')
-  }
+  const discard = () => rmSync(base, { recursive: true, force: true })
   let uploading = null
   const stop = () => {
     stopCurrent()
@@ -164,7 +183,9 @@ async function main(sha, checkOnly) {
   discard()
   rmSync(logs, { recursive: true, force: true })
   mkdirSync(logs, { recursive: true })
-  git('-C', root, 'worktree', 'add', '--detach', copy, sha)
+  mkdirSync(base, { recursive: true })
+  writeFileSync(pidFile, String(process.pid))
+  freshCopy(copy, `https://github.com/${repository}.git`, sha)
   mkdirSync(join(copy, REPORTS))
   const version = JSON.parse(readFileSync(join(copy, 'package.json'), 'utf8')).version
 
@@ -196,7 +217,11 @@ async function main(sha, checkOnly) {
     say(`failed: ${failed.join(', ')}. The copy is kept in ${copy}`)
     return 1
   }
-  if (notUploaded !== null) throw notUploaded
+  // The checks passed; only GitHub could not be reached. Its own Macs may still do the work.
+  if (notUploaded !== null) {
+    say(`the packages could not be uploaded: ${notUploaded.message.split('\n')[0]}`)
+    return UNABLE
+  }
   if (!checkOnly) {
     const reports = hashFiles(join(copy, REPORTS), ['.json'])
     await gh('release', 'upload', draftTag(sha), ...Object.keys(reports).map((n) => join(copy, REPORTS, n)), '--repo', repository)
@@ -224,7 +249,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     (error) => {
       stopCurrent()
       say(error instanceof Error ? error.message : String(error))
-      process.exit(1)
+      // Not a check that failed: GitHub's Macs go on.
+      process.exit(UNABLE)
     },
   )
 }

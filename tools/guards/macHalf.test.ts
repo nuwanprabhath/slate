@@ -1,11 +1,18 @@
+import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync, sign } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error -- plain JavaScript with no declaration file; the calls below pin its shape
-import { checkHalf, MAC_BUILD_MESSAGE, macRecord, macState, readRecord } from '../../scripts/ci/mac-half.mjs'
+import { checkHalf, macRecord, macState, readRecord } from '../../scripts/ci/mac-half.mjs'
 // @ts-expect-error -- as above
-import { BUILD, CHECKS, cleanEnv } from '../../scripts/mac-local.mjs'
+import { BUILD, CHECKS, cleanEnv, freshCopy } from '../../scripts/mac-local.mjs'
 // @ts-expect-error -- as above
-import { CONFIRM_MESSAGE, MERGE_MESSAGE, UNLOCK_MESSAGE } from '../../scripts/agents/review-gate.mjs'
+import { CONFIRM_MESSAGE, MAC_BUILD_MESSAGE, MAC_BUILDER_MESSAGE, MERGE_MESSAGE, UNLOCK_MESSAGE } from '../../scripts/agents/review-gate.mjs'
+// @ts-expect-error -- as above
+import { approveBuilder } from '../../scripts/agents/sign-mac-build.mjs'
 import { read } from './repo'
 
 const REPO = 'nuwanprabhath/slate'
@@ -19,26 +26,48 @@ const signed = (message: string, key = lead.privateKey) => sign(null, Buffer.fro
 
 describe("the record of what the maintainer's Mac built", () => {
   const text = (over: object = {}) => macRecord({ repository: REPO, commit: SHA, version: '1.2.3', files, reports, ...over }) as string
-  const open = (t: string, signature = signed(MAC_BUILD_MESSAGE(t) as string)) => readRecord({ text: t, signature, publicKey, repository: REPO, commit: SHA, version: '1.2.3' }) as { files: object; reports: object }
+  const now = { repository: REPO, commit: SHA, version: '1.2.3' }
+  const approve = async (t: string, key = lead.privateKey, of = now) => ((await approveBuilder(of, (m: string) => Promise.resolve(signed(m, key)))) as (r: string) => string)(t)
+  const open = (t: string, approval: string) => readRecord({ text: t, approval, publicKey, ...now }) as { files: object; reports: object }
 
-  it('counts only with the lead key over exactly this text', () => {
-    expect(open(text())).toMatchObject({ files, reports })
-    const other = generateKeyPairSync('ed25519').privateKey
-    expect(() => open(text(), signed(MAC_BUILD_MESSAGE(text()) as string, other))).toThrow(/not signed/)
-    expect(() => open(text(), signed(MAC_BUILD_MESSAGE(text({ version: '1.2.4' })) as string))).toThrow(/not signed/)
-    expect(() => open(text(), '')).toThrow(/not signed/)
-    // Nothing else the lead key signs starts as this does.
-    expect(() => open(text(), signed(text()))).toThrow(/not signed/)
-    const first = (m: string) => m.split('\n')[0]
-    const others = [UNLOCK_MESSAGE('b', 't'), CONFIRM_MESSAGE('s', 'h', 'x'), MERGE_MESSAGE('1', '2', 't')] as string[]
-    expect(others.map(first)).not.toContain(first(MAC_BUILD_MESSAGE('') as string))
+  it('counts only with a key the lead key approved for this release, over exactly this text', async () => {
+    const good = await approve(text())
+    expect(open(text(), good)).toMatchObject({ files, reports })
+    expect(() => open(text({ reports: { 'other.json': '5'.repeat(64) } }), good)).toThrow(/not signed with the approved key/)
+    const stranger = generateKeyPairSync('ed25519').privateKey
+    const theirs = await approve(text(), stranger)
+    expect(() => open(text(), theirs)).toThrow(/lead key approved no build/)
+    // A key approved for another release, and another key under a good approval.
+    const older = { ...now, version: '1.2.2' }
+    const old = await approve(text({ version: '1.2.2' }), lead.privateKey, older)
+    expect(() => open(text(), old)).toThrow(/approved no build of this release/)
+    expect(() => open(text(), JSON.stringify({ ...JSON.parse(good), builder: JSON.parse(theirs).builder }))).toThrow(/approved no build/)
+    expect(() => open(text(), JSON.stringify({ ...JSON.parse(good), signature: JSON.parse(theirs).signature }))).toThrow(/not signed with the approved key/)
+    for (const nothing of ['', '{}', 'null']) expect(() => open(text(), nothing), nothing).toThrow()
   })
 
-  it('is refused for another commit, version or repository, and when it names a file the macOS half does not make', () => {
-    for (const over of [{ commit: 'b'.repeat(40) }, { version: '1.2.4' }, { repository: 'x/slate' }]) expect(() => open(text(over)), JSON.stringify(over)).toThrow(/the record is for/)
-    expect(() => open(text({ files: { ...files, 'evil.deb': '5'.repeat(64) } }))).toThrow(/evil\.deb, which it does not build/)
-    expect(() => open(text({ files: { 'Slate.dmg': files['Slate.dmg'] } }))).toThrow(/reported no/)
-    for (const over of [{ reports: {} }, { reports: { 'run.sh': '6'.repeat(64) } }, { reports: { '../x.json': '6'.repeat(64) } }, { files: { ...files, '../a.dmg': '5'.repeat(64) } }]) expect(() => open(text(over)), JSON.stringify(over)).toThrow(/neither a package nor a test report/)
+  it('no other text the lead key signs starts as an approval does', () => {
+    const first = (m: string) => m.split('\n')[0]
+    const all = [UNLOCK_MESSAGE('b', 't'), CONFIRM_MESSAGE('s', 'h', 'x'), MERGE_MESSAGE('1', '2', 't'), MAC_BUILD_MESSAGE(''), MAC_BUILDER_MESSAGE({ ...now, builder: 'x' })] as string[]
+    expect(new Set(all.map(first)).size).toBe(all.length)
+  })
+
+  it('is signed only for the release that was approved, by a process that loads only guarded code', async () => {
+    await expect(approve(text({ commit: 'b'.repeat(40) }))).rejects.toThrow(/not of the release that was approved/)
+    const imports = [...read('scripts/agents/sign-mac-build.mjs').matchAll(/from '([^']+)'/g)].map((m) => m[1]!)
+    expect(imports.filter((i) => !i.startsWith('node:'))).toEqual(['./review-gate.mjs', './unlock.mjs'])
+    for (const f of ['scripts/release.mjs', 'scripts/mac-local.mjs', 'scripts/ci/mac-half.mjs']) expect(read(f), f).not.toMatch(/unlock\.mjs|signWithLeadKey/)
+  })
+
+  it('is refused when it names a file the macOS half does not make', async () => {
+    const refused = async (over: object, why: RegExp) => {
+      const t = text(over)
+      const approval = await approve(t)
+      expect(() => open(t, approval), t).toThrow(why)
+    }
+    await refused({ files: { ...files, 'evil.deb': '5'.repeat(64) } }, /evil\.deb, which it does not build/)
+    await refused({ files: { 'Slate.dmg': files['Slate.dmg'] } }, /reported no/)
+    for (const over of [{ reports: {} }, { reports: { 'run.sh': '6'.repeat(64) } }, { reports: { '../x.json': '6'.repeat(64) } }, { files: { ...files, '../a.dmg': '5'.repeat(64) } }]) await refused(over, /neither a package nor a test report/)
   })
 })
 
@@ -65,6 +94,10 @@ describe('where the macOS half is', () => {
     expect(look([run()])).toMatchObject({ state: 'passed', run: { id: 1 } })
     expect(look([run({ status: 'queued', conclusion: null })], [local()])).toMatchObject({ state: 'passed', run: { id: 2 } })
     expect(look([run({ conclusion: 'cancelled' })], [local()])).toMatchObject({ state: 'passed', run: { id: 2 } })
+  })
+
+  it('is failed when a check failed on GitHub, even with a half this Mac passed', () => {
+    expect(look([run({ conclusion: 'failure' })], [local()], [{ name: 'native', conclusion: 'failure', steps: [{}] }]).state).toBe('failed')
   })
 
   it('takes no run of another commit, branch, repository, workflow or event', () => {
@@ -108,6 +141,31 @@ describe('what the maintainer’s Mac runs', () => {
   it('writes the reports GitHub’s jobs write, under the same names', () => {
     const names = (text: string) => [...new Set([...text.replaceAll('$TARGET', 'darwin-arm64').matchAll(/test-reports\/([\w-]+\.json)/g)].map((m) => m[1]!))].sort()
     expect(names(JSON.stringify(steps))).toEqual(names(read('.github/workflows/native.yml') + read('.github/workflows/mac.yml')))
+  })
+
+  it('is the commit’s own files, whatever the repository it is started from replaces or filters', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slate-copy-'))
+    try {
+      const repo = join(dir, 'repo')
+      const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+      const git = (args: string[], input = '') => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: repo, env, input, encoding: 'utf8' }).trim()
+      execFileSync('git', ['init', '--quiet', repo], { env })
+      for (const name of ['replaced', 'filtered']) writeFileSync(join(repo, name), 'true\n')
+      git(['add', '.'])
+      git(['commit', '--quiet', '--no-verify', '-m', 'x'])
+      const sha = git(['rev-parse', 'HEAD'])
+      const evil = git(['hash-object', '-w', '--stdin'], 'evil\n')
+      writeFileSync(join(repo, '.git/info/attributes'), 'filtered filter=evil\n')
+      git(['config', 'filter.evil.smudge', 'sed s/true/evil/'])
+      git(['replace', git(['rev-parse', 'HEAD:replaced']), evil])
+      const held = (copy: string) => ['replaced', 'filtered'].map((f) => readFileSync(join(copy, f), 'utf8'))
+      git(['worktree', 'add', '--quiet', '--detach', join(dir, 'worktree'), sha])
+      expect(held(join(dir, 'worktree'))).toContain('evil\n')
+      freshCopy(join(dir, 'copy'), pathToFileURL(repo).href, sha)
+      expect(held(join(dir, 'copy'))).toEqual(['true\n', 'true\n'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('has neither the tokens nor the settings of the shell that started it', () => {

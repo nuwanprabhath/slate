@@ -15,6 +15,7 @@ import { verify } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { MAC_BUILD_MESSAGE, MAC_BUILDER_MESSAGE } from '../agents/review-gate.mjs'
 import { hashFiles, isReleasable, partProblems } from '../release-artifacts.mjs'
 import { runVerdict } from '../release.mjs'
 
@@ -25,23 +26,33 @@ export const LOCAL_MAC = 'mac-local.yml'
 export const WAIT_JOB = 'The first Mac to pass'
 const PUBLIC_KEY = fileURLToPath(new URL('../../tools/guards/unlock-key.pub', import.meta.url))
 
-/** What the lead key signs. Its first line keeps an unlock, a confirmation or a merge signature from passing for one. */
-export const MAC_BUILD_MESSAGE = (record) => `slate-mac-build v1\n${record}`
 /** The draft release the files wait in. It is never published, so its tag is never made. */
 export const draftTag = (sha) => `mac-build-${sha}`
 
 /** The record of what the maintainer's Mac made: `files` and `reports` map a name to its SHA-256. */
 export const macRecord = ({ repository, commit, version, files, reports }) => JSON.stringify({ format: 'slate-mac-build', repository, commit, version, files, reports })
 
-/** The record, if the lead key signed exactly this text and it is for this release; throws otherwise. */
-export function readRecord({ text, signature, publicKey, repository, commit, version }) {
-  let signed = false
+const signedBy = (key, message, signature) => {
   try {
-    signed = verify(null, Buffer.from(MAC_BUILD_MESSAGE(text), 'utf8'), publicKey, Buffer.from(signature, 'base64'))
+    return verify(null, Buffer.from(message, 'utf8'), key, Buffer.from(signature, 'base64'))
   } catch {
-    // A malformed key or signature signs nothing.
+    return false // A malformed key or signature signs nothing.
   }
-  if (!signed) throw new Error('the record is not signed with the lead key')
+}
+
+/**
+ * The record, if it is for this release and signed with a key the lead key approved for it; throws otherwise. `approval`
+ * is what scripts/agents/sign-mac-build.mjs printed.
+ */
+export function readRecord({ text, approval, publicKey, repository, commit, version }) {
+  let a = {}
+  try {
+    a = JSON.parse(approval)
+  } catch {
+    // Not an approval: refused below.
+  }
+  if (!signedBy(publicKey, MAC_BUILDER_MESSAGE({ repository, commit, version, builder: a.builder }), a.approval)) throw new Error('the lead key approved no build of this release with this key')
+  if (!signedBy({ key: Buffer.from(a.builder, 'base64'), format: 'der', type: 'spki' }, MAC_BUILD_MESSAGE(text), a.signature)) throw new Error('the record is not signed with the approved key')
   const r = JSON.parse(text)
   for (const [name, is, wanted] of [['repository', r.repository, repository], ['commit', r.commit, commit], ['version', r.version, version]]) if (is !== wanted) throw new Error(`the record is for ${name} ${String(is)}, not ${wanted}`)
   const found = partProblems(PART, Object.keys(r.files))
@@ -73,8 +84,8 @@ export function checkHalf({ files, manifest, repository, commit, runId }) {
 const api = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }))
 
 /**
- * Where the macOS half of a candidate is: `passed` with the run to take it from, `failed` when a check failed on GitHub's
- * Mac, `dropped` when GitHub found no Mac for it (or its run was cancelled), else `waiting`.
+ * Where the macOS half of a candidate is: `failed` when a check failed on GitHub's Mac, whatever the maintainer's found,
+ * `passed` with the run to take it from, `dropped` when GitHub found no Mac for it (or its run was cancelled), else `waiting`.
  */
 export function macState(release, get = api) {
   const newest = (workflow, event) => {
@@ -82,13 +93,16 @@ export function macState(release, get = api) {
     return { passed: runs.find((r) => isReleasable(r, release, workflow, event)), last: runs[0] }
   }
   const github = newest(GITHUB_MACS, 'push')
-  const passed = newest(LOCAL_MAC, 'workflow_dispatch').passed ?? github.passed
-  if (passed !== undefined) return { state: 'passed', run: passed }
+  if (github.passed !== undefined) return { state: 'passed', run: github.passed }
   const run = github.last
-  if (run === undefined || run.status !== 'completed') return { state: 'waiting', run }
-  if (run.conclusion === 'cancelled') return { state: 'dropped', run }
-  const verdict = runVerdict(run, get(`repos/${release.repository}/actions/runs/${String(run.id)}/jobs?filter=latest&per_page=100`).jobs)
-  return { state: verdict.state === 'requeue' ? 'dropped' : 'failed', run, jobs: verdict.jobs }
+  let state = 'waiting'
+  if (run?.status === 'completed') {
+    const verdict = run.conclusion === 'cancelled' ? null : runVerdict(run, get(`repos/${release.repository}/actions/runs/${String(run.id)}/jobs?filter=latest&per_page=100`).jobs)
+    if (verdict?.state === 'failed') return { state: 'failed', run, jobs: verdict.jobs }
+    state = 'dropped'
+  }
+  const { passed } = newest(LOCAL_MAC, 'workflow_dispatch')
+  return passed === undefined ? { state, run } : { state: 'passed', run: passed }
 }
 
 const HOURS = 3_600_000
@@ -115,8 +129,8 @@ async function wait(release) {
 /** Every draft of a Mac's build that this token can see. */
 export const drafts = (repository) => api(`repos/${repository}/releases?per_page=50`).filter((r) => r.draft && r.tag_name.startsWith(draftTag('')))
 
-function accept({ text, signature, repository, commit, version }) {
-  const record = readRecord({ text, signature, publicKey: readFileSync(PUBLIC_KEY, 'utf8'), repository, commit, version })
+function accept({ text, approval, repository, commit, version }) {
+  const record = readRecord({ text, approval, publicKey: readFileSync(PUBLIC_KEY, 'utf8'), repository, commit, version })
   const draft = drafts(repository).find((r) => r.tag_name === draftTag(commit))
   if (draft === undefined) throw new Error(`no draft release ${draftTag(commit)}`)
   for (const [dir, wanted] of [['packages', record.files], ['test-reports', record.reports]]) {
@@ -145,7 +159,7 @@ async function main([command, ...args]) {
     write(args[0], env('GITHUB_SHA'), JSON.parse(env('FILES')))
   } else if (command === 'accept' && args.length === 2) {
     const [commit, version] = args
-    const { files } = accept({ text: env('RECORD'), signature: env('SIGNATURE'), repository, commit, version })
+    const { files } = accept({ text: env('RECORD'), approval: env('APPROVAL'), repository, commit, version })
     write('mac-half.json', commit, files)
     console.log(`${String(Object.keys(files).length)} files are what the maintainer signed for ${version} at ${commit.slice(0, 12)}`)
   } else if (command === 'wait' && args.length === 2) {

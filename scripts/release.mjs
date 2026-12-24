@@ -3,18 +3,20 @@
 //
 //   node scripts/release.mjs [--dry-run | --candidate] [--ci-only]
 //
-// It pushes HEAD to release/<version>, where CI runs every check and builds the packages; once that is green it
-// asks for the version to be typed, then pushes main and the tag in one atomic push, and release.yml signs and
-// publishes those packages. Running it again on the same commit picks up where it stopped. `--candidate` stops once
+// It asks for the version to be typed and pushes HEAD to release/<version>, where CI runs every check and builds the
+// packages; once that is green it pushes main and the tag in one atomic push, and release.yml signs and publishes those
+// packages. Running it again on the same commit picks up where it stopped. `--candidate` stops once
 // CI has passed; `--dry-run` runs every precondition and pushes nothing.
 //
 // This Mac does the macOS half as well (scripts/mac-local.mjs), because GitHub can keep a job waiting hours for a Mac. The
-// first to pass it is used. If that is this one, the Keychain asks the maintainer to sign what it built, and GitHub checks
-// that before it takes the packages. `--ci-only` leaves the macOS half to GitHub.
+// first to pass it is used. `--ci-only` leaves the macOS half to GitHub.
+//
+// All it asks comes first: the version, which publishes as soon as every check has passed, and the Keychain, which approves
+// what this Mac builds of this one commit. After that nobody has to be at the Mac.
 //
 // Every push goes through the pre-push hook. Nothing here skips a hook, defers the quality cadence, confirms a
 // guard change or re-runs a job that failed: only a job GitHub never gave a machine is asked for again.
-import { fork, spawn, spawnSync } from 'node:child_process'
+import { execFileSync, fork, spawn, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -250,6 +252,28 @@ async function facts(sha, slow) {
   }
 }
 
+/**
+ * Has the maintainer approve, in the Keychain dialog, what this Mac will build of this commit. The keys stay in a process
+ * of its own that loads only guarded code; `sign` hands it the one record it signs.
+ */
+async function approveMacBuild({ repository, sha, version }) {
+  log(`Allow the Keychain dialog: it approves what this Mac builds of Slate ${version} at ${sha.slice(0, 12)}, and nothing else`)
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./agents/sign-mac-build.mjs', import.meta.url)), repository, sha, version])
+  process.on('exit', () => child.kill())
+  let err = ''
+  child.stderr.setEncoding('utf8').on('data', (d) => void (err += d))
+  child.stdin.on('error', () => {})
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  if ((await lines.next()).value !== 'ready') fail(`this Mac's build was not approved: ${err.trim()}. Nothing was pushed. --ci-only leaves the macOS half to GitHub`)
+  return {
+    sign: async (record) => {
+      child.stdin.end(record)
+      const { value } = await lines.next()
+      return value === undefined ? { why: err.trim() || 'the signing process ended' } : { approval: value }
+    },
+  }
+}
+
 /** Starts the macOS half on this Mac, beside everything else; it ends with this program. */
 function startHere(sha) {
   const child = fork(fileURLToPath(new URL('./mac-local.mjs', import.meta.url)), [sha], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
@@ -277,6 +301,8 @@ async function main(argv) {
     if (refused !== null) fail(refused.replaceAll('merge-wp is', 'a release is'))
   }
 
+  // For as long as this runs, not only while this Mac builds.
+  if (process.platform === 'darwin') spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {})
   log('Asking GitHub where main is')
   git('fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main')
   const sha = git('rev-parse', 'HEAD')
@@ -299,15 +325,32 @@ async function main(argv) {
   if (dryRun) {
     const id = passedRun()
     console.log(`release: ${tag} at ${sha.slice(0, 12)} is ready. This would:`)
+    console.log('0. ask for the version, and for the Keychain when this Mac builds; nothing after that')
     console.log(id === null ? `1. push it to ${branch}, and wait for CI there${flags.has('--ci-only') ? '' : ', with this Mac doing the macOS half beside it'}` : `1. use CI run ${String(id)}, which passed on ${branch}`)
-    console.log(`2. ask for the version, then push main and ${tag} together\n3. wait for release.yml to sign and publish, and delete ${branch}\ndry run: nothing was pushed.`)
+    console.log(`2. push main and ${tag} together\n3. wait for release.yml to sign and publish, and delete ${branch}\ndry run: nothing was pushed.`)
     return
   }
 
   const wait = () => new Promise((resolve) => setTimeout(resolve, POLL_MS))
   const jobsOf = (r) => api(`repos/${repository}/actions/runs/${String(r.id)}/jobs?filter=latest&per_page=100`)?.jobs ?? []
-  const requeue = (r) => must('gh', 'run', 'rerun', String(r.id), '--failed', '--repo', repository)
+  // Nobody may be at the Mac: a request that fails is made again at the next look, not the end of the release.
+  const requeue = (r) => {
+    const asked = run('gh', ['run', 'rerun', String(r.id), '--failed', '--repo', repository])
+    if (!asked.ok) log(`GitHub did not take the request: ${asked.err}`)
+  }
   const newestRun = (workflow, ref, event = 'push') => api(`repos/${repository}/actions/workflows/${workflow}/runs?head_sha=${sha}&branch=${encodeURIComponent(ref)}&event=${event}&per_page=1`)?.workflow_runs[0] ?? null
+  /** What `ask` returns, asked again for ten minutes while it throws: GitHub or the network was away. */
+  const persist = async (what, ask) => {
+    for (let i = 1; ; i++) {
+      try {
+        return ask()
+      } catch (error) {
+        if (i === 30) throw error
+        log(`no answer about ${what}; asking again`)
+        await wait()
+      }
+    }
+  }
   const followRun = async (what, workflow, ref, find = () => newestRun(workflow, ref)) => {
     const c = clock(what)
     const why = await follow({
@@ -324,10 +367,9 @@ async function main(argv) {
   }
 
   /** CI on the candidate, with the macOS half it waits for done by GitHub's Macs or this one. Resolves null, or why it stopped. */
-  const passCandidate = async () => {
-    const { draftTag, drafts, LOCAL_MAC, MAC_BUILD_MESSAGE, macState, WAIT_JOB } = await import('./ci/mac-half.mjs')
+  const passCandidate = async (approver) => {
+    const { draftTag, drafts, LOCAL_MAC, macState, WAIT_JOB } = await import('./ci/mac-half.mjs')
     const { deleteDrafts } = await import('./mac-local.mjs')
-    const { signWithLeadKey } = await import('./agents/unlock.mjs')
     const look = () => {
       try {
         return macState({ sha, version, repository }, (path) => api(path) ?? { workflow_runs: [], jobs: [] })
@@ -341,22 +383,18 @@ async function main(argv) {
       const { jobs } = runVerdict(last, jobsOf(last))
       if (jobs.length > 0 && jobs.every((j) => j.endsWith(WAIT_JOB))) requeue(last)
     }
-    const alone = flags.has('--ci-only') || process.platform !== 'darwin' || look()?.state === 'passed'
+    const alone = approver === null || look()?.state === 'passed'
     const here = alone ? { state: null, record: null, stop: () => {} } : startHere(sha)
     if (!alone) log('This Mac does the macOS half too. Its last minutes use the clipboard and the keyboard focus: best leave the Mac alone then')
 
     const sign = async () => {
-      process.stdout.write('\x07')
-      log(`This Mac built Slate ${version} and passed every check. Allow the Keychain dialog to sign it`)
-      let signature
-      try {
-        signature = await signWithLeadKey(MAC_BUILD_MESSAGE(here.record))
-      } catch (error) {
+      const { approval, why: refused } = await approver.sign(here.record)
+      if (refused !== undefined) {
         deleteDrafts(repository)
-        return error.message.split('\n')[0]
+        return refused
       }
       const before = newestRun(LOCAL_MAC, branch, 'workflow_dispatch')?.id
-      const sent = run('gh', ['workflow', 'run', LOCAL_MAC, '--repo', repository, '--ref', branch, '--json'], { input: JSON.stringify({ record: here.record, signature }) })
+      const sent = run('gh', ['workflow', 'run', LOCAL_MAC, '--repo', repository, '--ref', branch, '--json'], { input: JSON.stringify({ record: here.record, approval }) })
       if (!sent.ok) return sent.err
       const why = await follow({
         what: 'Taking in what this Mac built',
@@ -377,31 +415,40 @@ async function main(argv) {
     const mac = followMac({ look, here, requeue, sign, stopHere: here.stop, wait, log })
     const ci = followRun('CI', 'ci.yml', branch)
     const why = await Promise.race([ci, mac.then((failed) => failed ?? ci)])
-    // The draft has served once its files are in a run.
-    if (why === null && drafts(repository).some((d) => d.tag_name === draftTag(sha))) deleteDrafts(repository)
+    // The draft has served once its files are in a run. One left behind is deleted by the next release.
+    try {
+      if (why === null && drafts(repository).some((d) => d.tag_name === draftTag(sha))) deleteDrafts(repository)
+    } catch (error) {
+      log(`the draft with this Mac's build was not deleted: ${error.message.split('\n')[0]}`)
+    }
     return why
   }
 
   const pushRelease = async () => {
+    const publish = !flags.has('--candidate')
+    if (publish) {
+      await dropTypedAhead(process.stdin)
+      const rl = createInterface({ input: process.stdin, output: process.stdout })
+      const yes = await confirmed(version, () => rl.question(`Publish Slate ${version}? Once every check has passed this pushes main and ${tag}, without asking again, and that cannot be taken back. Type ${version} to go ahead: `))
+      rl.close()
+      if (!yes) fail('not published, and nothing was pushed.')
+    }
     if (passedRun() === null) {
+      const approver = flags.has('--ci-only') || process.platform !== 'darwin' ? null : await approveMacBuild({ repository, sha, version })
+      log(`${approver === null ? '' : 'Approved. '}Nothing more will be asked. Keep this Mac plugged in, with its lid open and this window open`)
       log(`pushing ${sha.slice(0, 12)} to ${branch}`)
       if (!push(`${sha}:refs/heads/${branch}`)) fail(`${branch} was not pushed (see above). If it holds an older attempt that is not an ancestor, delete it first: git push origin :${branch}`)
-      const why = await passCandidate()
+      const why = await passCandidate(approver)
       if (why !== null) fail(`${why}\nmain and ${tag} are untouched. Fix it, commit, and run this again: the version is still free.`)
     }
-    const id = passedRun()
+    const id = await persist('the passed CI run', passedRun)
     if (id === null) fail(`CI passed on ${branch}, but its run holds no release manifest`)
     log(`CI run ${String(id)} passed every check and built the packages for ${sha.slice(0, 12)}`)
-    if (flags.has('--candidate')) return false
+    if (!publish) return false
 
-    await dropTypedAhead(process.stdin)
-    const rl = createInterface({ input: process.stdin, output: process.stdout })
-    const yes = await confirmed(version, () => rl.question(`Publish Slate ${version}? This pushes main and ${tag}, which cannot be taken back. Type ${version} to go ahead: `))
-    rl.close()
-    if (!yes) fail(`not published. ${branch} keeps its passing run; run this again to publish it.`)
     // CI took a while: main may have moved since the first look. The hook asks again about the nightlies and the guards.
     log('Looking at main once more, then pushing it with the tag. The pre-push checks run first')
-    git('fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main')
+    await persist('where main is', () => execFileSync('git', ['fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { stdio: 'pipe' }))
     if (git('rev-parse', 'HEAD') !== sha) fail('HEAD moved while CI ran. Run this again.')
     await refuse(false)
 

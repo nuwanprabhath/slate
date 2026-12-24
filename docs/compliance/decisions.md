@@ -37,7 +37,7 @@ From `docs/reviews/quantum-proof-roadmap.md` §4.8.
 
 | Id | Decision | Answer | Effect |
 | --- | --- | --- | --- |
-| D-15 | Build the macOS packages on the maintainer's Mac when GitHub has none free, although that Mac also runs other software and is not a fresh machine | **Yes, whichever Mac passes first.** | `scripts/mac-local.mjs` builds from a fresh copy of the commit and runs every check GitHub's Macs run. The FIPS provider is the one CI built, held to the committed pin. GitHub takes the packages only with the maintainer's Keychain-released signature over each file's SHA-256, and still signs and publishes. Accepted risk: malware on that Mac could change what is built. |
+| D-15 | Build the macOS packages on the maintainer's Mac when GitHub has none free, although that Mac also runs other software and is not a fresh machine | **Yes, whichever Mac passes first.** | `scripts/mac-local.mjs` builds from a fresh copy of the commit and runs every check GitHub's Macs run. The FIPS provider is the one CI built, held to the committed pin. GitHub takes the packages only with a signature over each file's SHA-256, by a key the maintainer approved in the Keychain for that one release, and still signs and publishes. Accepted risk: any program running there as the maintainer, malware or an agent, could change what is built, so agent sessions are closed during a release. |
 
 Further maintainer answers:
 

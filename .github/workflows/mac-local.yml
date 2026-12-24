@@ -2,8 +2,8 @@ name: macOS half from the maintainer's Mac
 
 # Takes in the packages and test reports the maintainer's Mac made for a release candidate (scripts/mac-local.mjs), for
 # when GitHub has no Mac. scripts/release.mjs starts it. The files wait in a draft release; the record names each one's
-# SHA-256 and is signed with the lead's key, which only the Keychain dialog releases, so a token that can write to this
-# repository is not enough to get a package signed. It runs nothing it downloads.
+# SHA-256 and is signed with a key the lead key approved for this one release, in the Keychain dialog, so a token that can write to this
+# repository is not enough to get a file through here. It runs nothing it downloads.
 on:
   workflow_dispatch:
     inputs:
@@ -11,8 +11,8 @@ on:
         description: What that Mac built, as scripts/mac-local.mjs wrote it.
         required: true
         type: string
-      signature:
-        description: The lead key's signature over it.
+      approval:
+        description: The signatures over it, as scripts/agents/sign-mac-build.mjs wrote them.
         required: true
         type: string
 
@@ -35,7 +35,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           RECORD: ${{ inputs.record }}
-          SIGNATURE: ${{ inputs.signature }}
+          APPROVAL: ${{ inputs.approval }}
         run: node scripts/ci/mac-half.mjs accept "$GITHUB_SHA" "${GITHUB_REF_NAME#release/}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
