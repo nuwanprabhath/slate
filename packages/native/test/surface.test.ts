@@ -227,7 +227,8 @@ describe('criterion 3: no library context crosses into JavaScript', () => {
     const r = spawnSync(process.execPath, [join(root, 'scripts', 'check-exports.mjs')], { encoding: 'utf8' })
     expect(r.status, r.stderr).toBe(0)
     expect(r.stdout).toMatch(/exactly napi_register_module_v1, node_api_module_get_api_version_v1/)
-  })
+    // nm reads the whole library: under a second, but over the default 5 s on a busy machine with a cold disk cache.
+  }, 30_000)
 
   it('PQ-A1: mldsaVerify works on public bytes only (no key handle), and approved-only mode does not refuse it', () => {
     const body = core.slice(core.indexOf('int scc_mldsa_verify('), core.indexOf('\n}\n', core.indexOf('int scc_mldsa_verify(')))
