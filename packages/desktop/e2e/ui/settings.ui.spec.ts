@@ -152,8 +152,7 @@ test('UI: Settings close button stays in view when Security is scrolled to the b
         await expect(close).toBeVisible()
       },
     })
-    await page.getByTestId('settings-dialog').waitFor({ state: 'hidden' }).catch(() => undefined)
-    if (!(await page.getByTestId('settings-dialog').isVisible())) await page.keyboard.press(`${MOD}+,`)
+    await expect(page.getByTestId('settings-dialog')).toBeVisible()
     await page.getByTestId('settings-nav-security').click()
     await page.getByTestId('settings-dialog').evaluate((d) => {
       for (const el of d.querySelectorAll<HTMLElement>('*')) if (el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY === 'auto') el.scrollTop = el.scrollHeight
