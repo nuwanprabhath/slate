@@ -202,7 +202,6 @@ async function main(sha, checkOnly) {
     return passed
   }
   let files = {}
-  // Without packages there is nothing to test.
   let built = true
   for (const s of BUILD) if (!(built = await doStep(s))) break
   if (built) {

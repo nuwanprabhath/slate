@@ -397,7 +397,6 @@ async function main(argv) {
           return answer
         })
       } catch {
-        // Looked at again at the next poll.
         return null
       }
     }
