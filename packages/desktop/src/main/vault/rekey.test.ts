@@ -1,7 +1,7 @@
 // C9 (audit §4.7, §7.3 C9): key rotation and the v1→v2 upgrade through the resumable migration runner. Criterion 2:
 // a crash injected before every step recovers; criterion 3: a device that missed the rotation unlocks with its
 // password through the pending header and follows; R-2: re-push, sweep and prune, driven by `migration.json`.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { buildHeaderV3From, changePassword, proveSecret, RotationRefused, type V
 import { Migration, MIGRATION_FILE, readRekeyRecord } from './migration'
 import { destroyKey } from './native'
 import { PROFILE_FLOOR_FILE } from './profileFloor'
+import { GitVaultRemote } from './remoteVault'
 import { CANDIDATE_FILE, LOCAL_KEYS_FILE, PENDING_FILE, unlockVault, VAULT_FILE } from './unlock'
 import { bare, CLOSED_GATE, closeOpened, databases, dataDir, deps, dir, encrypted, gitRemote, header, noteAfterUnlock, opened, PASSWORD, remoteHeader, rotate, useRekeyHarness, weak } from '../../../test/rekeyHarness'
 
@@ -154,7 +155,21 @@ describe('C9 R-2: Replace history (git)', () => {
     const inBare = (...args: string[]) => execFileSync('git', ['--git-dir', bare, ...args], { encoding: 'utf8' }).trim()
     const tree = inBare('rev-parse', 'main^{tree}')
     expect(Number(inBare('rev-list', '--count', 'main'))).toBeGreaterThan(1)
+    // Another device syncs between Slate's fetch and its push: once, and Slate starts again from what it pushed.
+    const race = GitVaultRemote.prototype as unknown as { push(commit: string, lease: string | null): Promise<boolean> }
+    const { push } = race
+    const syncs = (times: number) =>
+      vi.spyOn(race, 'push').mockImplementation(function (this: typeof race, commit, lease) {
+        if (times-- > 0) inBare('update-ref', 'refs/heads/main', inBare('-c', 'user.name=b', '-c', 'user.email=b@example.invalid', 'commit-tree', 'main^{tree}', '-p', 'main', '-m', 'b syncs'))
+        return push.call(this, commit, lease)
+      })
+    const always = syncs(Infinity)
+    await expect(m.replaceHistory(next, dbFile)).rejects.toThrow(/changed meanwhile/)
+    always.mockRestore()
+    const once = syncs(1)
     await m.replaceHistory(next, dbFile)
+    expect(once).toHaveBeenCalledTimes(2)
+    once.mockRestore()
     opened.splice(0).forEach((o) => o.store.close())
     expect(inBare('rev-list', '--count', 'main')).toBe('1')
     expect(inBare('rev-parse', 'main^{tree}')).toBe(tree)
