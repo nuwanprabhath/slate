@@ -88,9 +88,13 @@ export async function clickMenu(app: ElectronApplication, id: string): Promise<v
   }, id)
 }
 
-/** Double-click on empty canvas makes a box there and focuses it (a single click only places a caret). */
+/**
+ * Double-click on empty canvas makes a box there and focuses it (a single click only places a caret). Resolves once the
+ * new box has the focus: keys and a paste sent before that go to the page, and the box stays empty.
+ */
 export async function createBoxAt(page: Page, x: number, y: number): Promise<void> {
   await page.getByTestId('canvas').dblclick({ position: { x, y } })
+  await expect(page.locator('[data-testid="box-editor"]:focus')).toHaveText('')
 }
 
 /**
