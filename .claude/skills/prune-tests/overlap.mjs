@@ -152,7 +152,9 @@ function covered(key, testFile, extra = []) {
       if (Object.keys(cover).length === 0) console.error(`\noverlap: no coverage for ${key} (exit ${code})\n${err}`)
       if (code !== 0) process.exitCode = 1
       if (Object.keys(cover).length > 0 && code !== 0) console.error(`\noverlap: ${key} exited ${code} (failing tests still give coverage, but less: check it)\n${err}`)
-      writeFileSync(cache, JSON.stringify(cover))
+      // A failed run is done again next time.
+      if (code === 0) writeFileSync(cache, JSON.stringify(cover))
+      else rmSync(cache, { force: true })
       resolve(cover)
     })
   })
