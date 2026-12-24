@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { join } from 'node:path'
+import { readdirSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error -- plain JavaScript with no declaration file; the calls below pin its shape
 import { INPUTS, isWhole, needsWholeGate } from '../../scripts/ci/gate-scope.mjs'
@@ -12,8 +13,11 @@ const gitWith = (files: string[], base = 'b') => (...args: string[]) => (args[0]
 describe('whether a CI run is the whole gate', () => {
   it('is for everything that decides the native build, and each path it lists exists', () => {
     for (const file of BUILD_INPUTS as string[]) expect(needsWholeGate([file.includes('.') ? file : `${file}/x`]), file).toBe(true)
-    for (const file of ['package-lock.json', '.github/workflows/verify.yml', 'packages/native/test/kat.c', 'packages/desktop/src/main/db/openDatabase.ts', 'packages/desktop/src/main/native/launch.ts', 'packages/desktop/src/main/vault/fipsProfile.ts', 'packages/desktop/src/main/lock.ts', 'packages/desktop/src/main/hardening.ts', 'packages/desktop/e2e/memory.linux.ts']) expect(needsWholeGate(['README.md', file]), file).toBe(true)
-    for (const path of INPUTS as string[]) expect(exists(path), path).toBe(true)
+    for (const file of ['package-lock.json', '.github/workflows/verify.yml', 'packages/native/test/kat.c', 'packages/desktop/src/main/db/openDatabase.ts', 'packages/desktop/src/main/native/launch.ts', 'packages/desktop/src/main/vault/fipsProfile.ts', 'packages/desktop/src/main/lock.ts', 'packages/desktop/src/main/hardening.ts', 'packages/desktop/e2e/memory.linux.ts', 'packages/desktop/src/shared/secret.ts', 'packages/desktop/e2e/perf-vault-scale.spec.ts', 'packages/desktop/e2e/perfCpu.ts', 'packages/desktop/e2e/spec/perf.spec.ts']) expect(needsWholeGate(['README.md', file]), file).toBe(true)
+    for (const path of INPUTS as string[]) {
+      if (path.endsWith('*')) expect(readdirSync(dirname(path)).some((f) => f.startsWith(basename(path).slice(0, -1))), path).toBe(true)
+      else expect(exists(path), path).toBe(true)
+    }
   })
 
   it('is the essentials only when git answered and nothing listed changed', () => {

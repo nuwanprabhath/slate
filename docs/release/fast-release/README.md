@@ -125,7 +125,8 @@ A merge, a pull request and a push to `ci/<name>` wait only for the essentials: 
 main-process and e2e tests on Ubuntu. The whole gate adds macOS, the native module built from source, performance, memory
 and the traced evidence. It runs on every release candidate, on main after each merge, and for a change to what only it
 checks (`scripts/ci/gate-scope.mjs`: the native module, the vault and database, the npm lock file, the workflows). So a fault only
-macOS shows turns main red after the merge, and stops the release.
+macOS shows turns main red after the merge, and stops the release. A run on main that only lacked
+machines is asked again by itself (`.github/workflows/requeue.yml`).
 
 ## Changing it
 

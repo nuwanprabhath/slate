@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { realpathSync } from 'node:fs'
 
-/** What only the whole gate checks properly (the native module, encryption at rest, keys left in memory, CI itself): a folder ends in `/`. */
+/** What only the whole gate checks properly (the native module, encryption at rest, keys and passwords left in memory, performance, CI itself): a folder ends in `/`, a name's start in `*`. */
 export const INPUTS = [
   '.github/workflows/',
   'package-lock.json', // Electron, node-gyp, node-addon-api
@@ -16,17 +16,25 @@ export const INPUTS = [
   'packages/desktop/e2e/memory.linux.ts',
   'packages/desktop/e2e/memory.spec.ts',
   'packages/desktop/e2e/memscan.mjs',
+  'packages/desktop/e2e/perf*',
+  'packages/desktop/e2e/quit-clean.spec.ts',
+  'packages/desktop/e2e/spec/perf*',
+  'packages/desktop/e2e/vaultScale.ts',
+  'packages/desktop/playwright.config.ts',
   'packages/desktop/playwright.linux.config.ts',
   'packages/desktop/src/main/db/',
   'packages/desktop/src/main/hardening.ts',
   'packages/desktop/src/main/index.ts',
+  'packages/desktop/src/main/ipcGuard.ts',
   'packages/desktop/src/main/lock.ts',
   'packages/desktop/src/main/memoryProbes.ts',
   'packages/desktop/src/main/native/',
+  'packages/desktop/src/main/recoverySave.ts',
   'packages/desktop/src/main/secretStorage.ts',
   'packages/desktop/src/main/testSetup.ts',
   'packages/desktop/src/main/vault/',
   'packages/desktop/src/main/vaultIpc.ts',
+  'packages/desktop/src/shared/secret.ts',
   'packages/desktop/vitest.main.config.ts',
   'packages/native/',
   'scripts/build-one2html.mjs',
@@ -34,7 +42,7 @@ export const INPUTS = [
   'vitest.config.ts',
 ]
 
-export const needsWholeGate = (files) => files.some((f) => INPUTS.some((i) => (i.endsWith('/') ? f.startsWith(i) : f === i)))
+export const needsWholeGate = (files) => files.some((f) => INPUTS.some((i) => (i.endsWith('/') ? f.startsWith(i) : i.endsWith('*') ? f.startsWith(i.slice(0, -1)) : f === i)))
 
 /** Whether HEAD, compared with where it left main, gets the whole gate. `git` throws when git fails. */
 export function isWhole({ packaging, ref }, git) {

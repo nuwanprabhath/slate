@@ -129,7 +129,7 @@ describe('CI backstop: guard-file commits carry Guardrail-Change (red team 9e, 1
   })
 
   it('the guard file list covers vitest configs and the root manifest (red team 10b, 9i)', () => {
-    for (const f of ['packages/core/vitest.config.ts', 'packages/desktop/vitest.main.config.ts', 'vitest.config.ts', 'package.json', 'scripts/agents/merge-wp.mjs', 'tools/guards/vitest.config.mts']) expect(isGuardFile(f), f).toBe(true)
+    for (const f of ['packages/core/vitest.config.ts', 'packages/desktop/vitest.main.config.ts', 'vitest.config.ts', 'package.json', 'scripts/agents/merge-wp.mjs', 'scripts/ci/gate-scope.mjs', 'tools/guards/vitest.config.mts']) expect(isGuardFile(f), f).toBe(true)
     for (const f of ['packages/core/package.json', 'tools/guards/allowlists/crypto-imports.json', 'packages/desktop/src/main/index.ts']) expect(isGuardFile(f), f).toBe(false)
   })
 })
