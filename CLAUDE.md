@@ -113,7 +113,7 @@ before optimising. Reviews apply `docs/review/REVIEW.md`.
 | Log redaction strips 128-bit and longer keys as hex or base64 and writes any bytes (Buffer, typed array, ArrayBuffer, DataView) as `[bytes]` at any depth; a `KeyBytes` is not a `LogFields` value; redaction is a security path and its thresholds are a guarded spec | `redact()`; `KeyBytes`' string-keyed brand; `packages/desktop/test/spec/redact.test.ts`; `tools/guards/security-paths.txt` (`shared/redact.ts`, `main/log/**`) | G2 |
 | A program is never a shell given a command string | `proc.ts` at run time; `slate/no-shell-option` (a literal shell program) | G2 |
 | Reviews are tiered: security (security paths, allowlisted files, risky changes) or architecture (other main-process code) | `reviewTier` (`scripts/agents/review-gate.mjs`), `tools/guards/{security,architecture}-paths.txt`, merge-wp, Stop hook | G2 |
-| Guard-file changes need a lead-signed unlock, and the maintainer's out-of-band confirmation before main is pushed | `unlockedFor` (Ed25519, `tools/guards/unlock-key.pub`); `confirmGuardChanges` and `--confirm-guard-changes` in merge-wp; `.githooks/pre-push` (`scripts/agents/check-push.mjs`); `tools/guards/leadTools.test.ts` | G2 |
+| Guard-file changes need a lead-signed unlock, and the maintainer's out-of-band confirmation before main is pushed | `unlockedFor` (every key in `tools/guards/unlock-key.pub`: Ed25519, and ML-DSA-87 once pinned; `tools/guards/leadSignatures.test.ts`); `confirmGuardChanges` and `--confirm-guard-changes` in merge-wp; `.githooks/pre-push` (`scripts/agents/check-push.mjs`); `tools/guards/leadTools.test.ts` | G2 |
 | Nothing reaches main except a merge merge-wp signed or a range the maintainer confirmed; a work-package agent never writes to the main checkout's git (via `cd`, `-C`, `--git-dir`/`--work-tree` or `GIT_DIR`/`GIT_WORK_TREE`), and no session pushes to main | guard-edits; `Merge-WP-Signature:` trailer (merge-wp); `.githooks/pre-push` runs the main checkout's `check-push.mjs` (`unacceptedCommits`, `tools/guards/leadTools.test.ts`) | G2 |
 | merge-wp and unlock.mjs are the maintainer's; agents never run them | guard-edits (either tool in any spelling or path, any computed script under `scripts/agents`); merge-wp refuses an agent environment (`CLAUDE*`, `AI_AGENT`, …) and a shell outside the main checkout; unlock.mjs signs only from the Keychain on macOS | G2 |
 
@@ -125,7 +125,10 @@ appends `<branch> <token> <signature>` to `$(git rev-parse --git-common-dir)/sla
 login Keychain (item `slate-guardrails`, account `lead`, no trusted applications, so each read asks the
 person at the screen), handed to `security` on stdin. On Linux it is a passphrase-protected
 `~/.config/slate-release/guardrails.key`, used only with `--file` from a terminal. The public key is
-`tools/guards/unlock-key.pub`. guard-edits and merge-wp accept only lines that key signed. Commits
+`tools/guards/unlock-key.pub`. guard-edits and merge-wp accept only lines that key signed.
+`--init --pq` makes a second, ML-DSA-87 key (account `lead-pq`, or `guardrails-pq.key`). Once its public key is the
+second block of `unlock-key.pub`, every unlock, confirmation, merge and Mac build approval needs both signatures:
+the Keychain asks twice, Node must be 24 or later, and lines signed with one key stop counting. Commits
 that change guard files carry a `Guardrail-Change: <why>` trailer.
 
 **Confirming what lands on main (batch).** The lead merges reviewed branches in the main checkout.

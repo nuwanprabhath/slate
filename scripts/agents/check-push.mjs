@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { confirmations, CONFIRMATIONS_FILE, guardDiffWith, pushConfirmed, unacceptedCommits } from './review-gate.mjs'
+import { confirmations, CONFIRMATIONS_FILE, guardDiffWith, leadKeyProblem, pushConfirmed, unacceptedCommits } from './review-gate.mjs'
 
 const ZERO = /^0+$/
 
@@ -52,20 +52,22 @@ function main() {
     process.stderr.write(`pre-push: ${msg}\n`)
     process.exit(1)
   }
+  const publicKey = existsSync(pubFile) ? readFileSync(pubFile, 'utf8') : null
+  const keyProblem = leadKeyProblem(publicKey)
+  if (keyProblem) fail(keyProblem)
   for (const { remote, local } of mainPushes(readFileSync(0, 'utf8'))) {
     if (remote === null) fail('pushing a new main: there is no remote main to compare guard files against. Push it by hand once, deliberately.')
     if (spawnSync('git', ['cat-file', '-e', `${remote}^{commit}`], { cwd: here }).status !== 0) fail(`the remote main ${remote.slice(0, 12)} is not here; git fetch first.`)
     const ok = pushConfirmed({
       guardDiff: readableDiff(gitRun),
       confirmations: existsSync(confirmationsFile) ? readFileSync(confirmationsFile, 'utf8') : '',
-      publicKey: existsSync(pubFile) ? readFileSync(pubFile, 'utf8') : null,
+      publicKey,
       remote,
       local,
     })
     if (!ok) fail(`main carries guard-file changes since ${remote.slice(0, 12)} that are not confirmed. Read and confirm them: scripts/agents/merge-wp.sh --confirm-guard-changes ${remote.slice(0, 12)}..${local.slice(0, 12)}`)
     // Every commit new on main's first-parent line is a merge merge-wp made and signed, or lies in a
     // range the maintainer confirmed (red team final F-3: a plain `git merge` skips review and checks).
-    const publicKey = existsSync(pubFile) ? readFileSync(pubFile, 'utf8') : null
     const log = gitRun('log', '-z', '--first-parent', '--format=%H%n%P%n%T%n%B', `${remote}..${local}`)
     // A list cut short would leave commits unchecked.
     if (log.status !== 0) fail(`git could not list the commits in ${remote.slice(0, 12)}..${local.slice(0, 12)}: ${log.error?.message ?? log.stderr}`)

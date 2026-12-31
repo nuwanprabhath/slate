@@ -11,11 +11,11 @@
 //
 // Node's own modules only, as in release-artifacts.mjs: what this accepts gets signed.
 import { execFileSync } from 'node:child_process'
-import { verify } from 'node:crypto'
+import { createPublicKey } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MAC_BUILD_MESSAGE, MAC_BUILDER_MESSAGE } from '../agents/review-gate.mjs'
+import { leadPublicKeys, MAC_BUILD_MESSAGE, MAC_BUILDER_MESSAGE, signedByAll } from '../agents/review-gate.mjs'
 import { hashFiles, isReleasable, partProblems } from '../release-artifacts.mjs'
 import { runVerdict } from '../release.mjs'
 
@@ -34,12 +34,11 @@ export const draftTag = (sha) => `mac-build-${sha}`
 /** The record of what the maintainer's Mac made: `files` and `reports` map a name to its SHA-256. */
 export const macRecord = ({ repository, commit, version, files, reports }) => JSON.stringify({ format: 'slate-mac-build', repository, commit, version, files, reports })
 
-const signedBy = (key, message, signature) => {
-  try {
-    return verify(null, Buffer.from(message, 'utf8'), key, Buffer.from(signature, 'base64'))
-  } catch {
-    return false // A malformed key or signature signs nothing.
-  }
+/** The keys made for one release, which must be of the same types as the lead's. */
+function builderKeys(builder, lead) {
+  const keys = builder.split('.').map((der) => createPublicKey({ key: Buffer.from(der, 'base64'), format: 'der', type: 'spki' }))
+  if (keys.length !== lead.length || keys.some((k, i) => k.asymmetricKeyType !== lead[i].asymmetricKeyType)) throw new Error('the approved keys are not of the types the lead keys are')
+  return keys
 }
 
 /**
@@ -53,8 +52,9 @@ export function readRecord({ text, approval, publicKey, repository, commit, vers
   } catch {
     // Not an approval: refused below.
   }
-  if (!signedBy(publicKey, MAC_BUILDER_MESSAGE({ repository, commit, version, builder: a.builder }), a.approval)) throw new Error('the lead key approved no build of this release with this key')
-  if (!signedBy({ key: Buffer.from(a.builder, 'base64'), format: 'der', type: 'spki' }, MAC_BUILD_MESSAGE(text), a.signature)) throw new Error('the record is not signed with the approved key')
+  const lead = leadPublicKeys(publicKey)
+  if (!signedByAll(lead, MAC_BUILDER_MESSAGE({ repository, commit, version, builder: a.builder }), a.approval)) throw new Error('the lead key approved no build of this release with this key')
+  if (!signedByAll(builderKeys(a.builder, lead), MAC_BUILD_MESSAGE(text), a.signature)) throw new Error('the record is not signed with the approved key')
   const r = JSON.parse(text)
   for (const [name, is, wanted] of [['repository', r.repository, repository], ['commit', r.commit, commit], ['version', r.version, version]]) if (is !== wanted) throw new Error(`the record is for ${name} ${String(is)}, not ${wanted}`)
   const found = partProblems(PART, Object.keys(r.files))

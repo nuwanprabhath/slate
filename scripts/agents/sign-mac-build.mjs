@@ -11,22 +11,22 @@
 // ends with it.
 // Prints `ready`, then the approval. It loads only scripts/agents/ code, because it holds these keys.
 import { execFileSync } from 'node:child_process'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPairSync } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { text } from 'node:stream/consumers'
 import { fileURLToPath } from 'node:url'
-import { MAC_BUILD_MESSAGE, MAC_BUILDER_MESSAGE } from './review-gate.mjs'
-import { refuseDebugger, signWithLeadKey } from './unlock.mjs'
+import { LEAD_KEY_TYPES, MAC_BUILD_MESSAGE, MAC_BUILDER_MESSAGE, signWithAll } from './review-gate.mjs'
+import { pinnedKeys, refuseDebugger, signWithLeadKey } from './unlock.mjs'
 
-/** Has the lead key sign a new key for this release, and returns what signs its one record. */
-export async function approveBuilder({ repository, commit, version }, signLead) {
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
-  const builder = publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+/** Has the lead keys sign new keys for this release, one for each of them, and returns what signs its one record. */
+export async function approveBuilder({ repository, commit, version, keys = 1 }, signLead) {
+  const pairs = LEAD_KEY_TYPES.slice(0, keys).map((type) => generateKeyPairSync(type))
+  const builder = pairs.map((p) => p.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')).join('.')
   const approval = await signLead(MAC_BUILDER_MESSAGE({ repository, commit, version, builder }))
   return (record) => {
     const r = JSON.parse(record)
     if (r.repository !== repository || r.commit !== commit || r.version !== version) throw new Error('the record is not of the release that was approved')
-    return JSON.stringify({ builder, approval, signature: sign(null, Buffer.from(MAC_BUILD_MESSAGE(record), 'utf8'), privateKey).toString('base64') })
+    return JSON.stringify({ builder, approval, signature: signWithAll(pairs.map((p) => p.privateKey), MAC_BUILD_MESSAGE(record)) })
   }
 }
 
@@ -45,7 +45,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(self)) {
     } else {
       const [repository, commit, version] = process.argv.slice(2)
       if (!repository || !/^[0-9a-f]{40}$/.test(commit ?? '') || !version) throw new Error('usage: sign-mac-build.mjs <repository> <commit> <version>')
-      const signRecord = await approveBuilder({ repository, commit, version }, signLeadApart)
+      const signRecord = await approveBuilder({ repository, commit, version, keys: pinnedKeys() }, signLeadApart)
       process.stdout.write('ready\n')
       // Minutes from now. Not readFileSync(0), which fails on a pipe that is still empty.
       process.stdout.write(`${signRecord(await text(process.stdin))}\n`)

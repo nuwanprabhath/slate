@@ -23,6 +23,7 @@ import {
   guardDiffWith,
   guardFilesBetween,
   isGuardFile,
+  leadKeyProblem,
   MERGE_MESSAGE,
   mergeTrailer,
   reasonTrailers,
@@ -105,6 +106,8 @@ async function main() {
   if (refusal) fail(refusal)
   const pubFile = join(mainCheckout, 'tools/guards/unlock-key.pub')
   const publicKey = existsSync(pubFile) ? readFileSync(pubFile, 'utf8') : null
+  const keyProblem = leadKeyProblem(publicKey)
+  if (keyProblem) fail(keyProblem)
   const confirmationsFile = join(commonDir, CONFIRMATIONS_FILE)
   const guardDiff = guardDiffWith((...gitArgs) => sh('git', gitArgs).stdout ?? '')
   const confirm = async (subject, head, diff) => {

@@ -1,6 +1,6 @@
 // The review gate's rules, shared by scripts/agents/merge-wp.mjs, the Stop hook and the
 // guard-edits hook, and unit-tested in tools/guards/reviewGate.test.ts. Plain functions over text.
-import { createHash, verify } from 'node:crypto'
+import { createHash, createPublicKey, sign, verify } from 'node:crypto'
 import { globToRegExp } from '../../tools/eslint-rules/paths.mjs'
 
 /**
@@ -142,24 +142,70 @@ export function conventionalProblems(messages) {
 export const UNLOCK_MESSAGE = (branch, token) => `slate-guardrails-unlock v1\n${branch} ${token}`
 
 /**
- * The maintainer's confirmation that they read a set of guard-file changes (red team G2-13): Ed25519
- * by the lead key, which only a Keychain dialog (or, on Linux, a typed passphrase) releases, over the
+ * The maintainer's confirmation that they read a set of guard-file changes (red team G2-13): signed
+ * by the lead keys, which only a Keychain dialog (or, on Linux, a typed passphrase) releases, over the
  * subject (a branch, or `<from>..<to>` in batch mode), the head commit and the hash of the guard diff.
  */
 export const CONFIRM_MESSAGE = (subject, head, hash) => `slate-guardrails-confirm v1\n${subject} ${head} ${hash}`
 export const CONFIRMATIONS_FILE = 'slate-guardrails-confirmed'
 export const guardDiffHash = (diff) => createHash('sha256').update(diff, 'utf8').digest('hex')
 
-const verifies = (message, signature, publicKeyPem) => {
+/**
+ * The lead's keys, in the order tools/guards/unlock-key.pub holds them and a signature carries their parts. The file
+ * holds the first alone, or both; once it holds both, every signature needs both.
+ */
+export const LEAD_KEY_TYPES = ['ed25519', 'ml-dsa-87']
+const PEM_BLOCK = /-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----/g
+
+/** Whether this Node signs and verifies with every key (ML-DSA needs Node 24). */
+export const nodeHasMlDsa = () => Number(process.versions.node.split('.')[0]) >= 24
+
+/** The public keys in `pem`. Throws unless they are the lead's key types in order: anything else verifies nothing. */
+export function leadPublicKeys(pem) {
+  const blocks = pem.match(PEM_BLOCK) ?? []
+  if (blocks.length === 0 || blocks.length > LEAD_KEY_TYPES.length || pem.replace(PEM_BLOCK, '').trim() !== '') throw new Error('unlock-key.pub does not hold the lead key, or the lead key and its post-quantum key')
+  if (blocks.length > 1 && !nodeHasMlDsa()) throw new Error(`the lead's signatures need Node 24 or later; this is Node ${process.versions.node}`)
+  return blocks.map((block, i) => {
+    const key = createPublicKey(block)
+    if (key.asymmetricKeyType !== LEAD_KEY_TYPES[i]) throw new Error(`key ${String(i + 1)} in unlock-key.pub is not ${LEAD_KEY_TYPES[i]}`)
+    return key
+  })
+}
+
+/** Why nothing the lead signed can be checked here, or null. Without a file nothing verifies either way. */
+export function leadKeyProblem(publicKeyPem) {
   try {
-    return verify(null, Buffer.from(message, 'utf8'), publicKeyPem, Buffer.from(signature, 'base64'))
+    if (publicKeyPem) leadPublicKeys(publicKeyPem)
+    return null
+  } catch (error) {
+    return error.message
+  }
+}
+
+/** One signature from each key, base64, joined with dots. */
+export const signWithAll = (keys, message) => keys.map((key) => sign(null, Buffer.from(message, 'utf8'), key).toString('base64')).join('.')
+
+/** Whether `signature` is one good signature from every one of `keys` (KeyObjects), and nothing more. */
+export function signedByAll(keys, message, signature) {
+  try {
+    const parts = signature.split('.')
+    return keys.length > 0 && parts.length === keys.length && keys.every((key, i) => verify(null, Buffer.from(message, 'utf8'), key, Buffer.from(parts[i], 'base64')))
+  } catch {
+    return false // A malformed key or signature signs nothing.
+  }
+}
+
+/** Whether the lead signed `message`: with every key in `publicKeyPem`. */
+export function signedByLead(publicKeyPem, message, signature) {
+  try {
+    return signedByAll(leadPublicKeys(publicKeyPem), message, signature)
   } catch {
     return false
   }
 }
 
 /**
- * merge-wp's signature on a merge it made (red team final F-3): Ed25519 by the lead key over the
+ * merge-wp's signature on a merge it made (red team final F-3): by the lead keys over the
  * merge's parents and tree, carried as a trailer. An amended tree, re-parented commit, or a plain
  * `git merge` carries none that verifies.
  */
@@ -177,7 +223,7 @@ export const mergeTrailer = (signature) => `${MERGE_TRAILER}: ${signature}`
 export function mergeSignatureOk({ parents, tree, body }, publicKeyPem) {
   if (!publicKeyPem || parents.length !== 2) return false
   const m = new RegExp(`^${MERGE_TRAILER}:\\s*(\\S+)\\s*$`, 'm').exec(body)
-  return m !== null && verifies(MERGE_MESSAGE(parents[0], parents[1], tree), m[1], publicKeyPem)
+  return m !== null && signedByLead(publicKeyPem, MERGE_MESSAGE(parents[0], parents[1], tree), m[1])
 }
 
 /** The first-parent commits new on main that are neither signed merge-wp merges nor covered by a maintainer confirmation. */
@@ -199,7 +245,7 @@ export function confirmations(text, publicKeyPem) {
   return text
     .split('\n')
     .map((l) => l.trim().split(/\s+/))
-    .filter((p) => p.length === 4 && verifies(CONFIRM_MESSAGE(p[0], p[1], p[2]), p[3], publicKeyPem))
+    .filter((p) => p.length === 4 && signedByLead(publicKeyPem, CONFIRM_MESSAGE(p[0], p[1], p[2]), p[3]))
     .map(([subject, head, hash]) => ({ subject, head, hash }))
 }
 
@@ -224,7 +270,7 @@ export function pushConfirmed({ guardDiff, confirmations: text, publicKey, remot
 /**
  * Whether the unlock file lets `branch` edit guard files. Each line is `<branch> <token> <signature>`:
  * the token is the absolute worktree path or the branch's first commit since main, and the signature
- * is Ed25519 by the lead's key (public half in tools/guards/unlock-key.pub). An unsigned line, a
+ * is by the lead's keys (public halves in tools/guards/unlock-key.pub). An unsigned line, a
  * bare name, a line signed by any other key, or the name taken by renaming another branch unlocks
  * nothing; so does any line when there is no public key.
  */
@@ -234,11 +280,7 @@ export function unlockedFor(text, { branch, worktree, firstCommit }, publicKeyPe
     const [name, token, signature, ...rest] = line.trim().split(/\s+/)
     if (rest.length > 0 || !name || !token || !signature || name !== branch) continue
     if (token !== worktree && !(/^[0-9a-f]{40}$/.test(token) && token === firstCommit)) continue
-    try {
-      if (verify(null, Buffer.from(UNLOCK_MESSAGE(name, token), 'utf8'), publicKeyPem, Buffer.from(signature, 'base64'))) return true
-    } catch {
-      // A malformed key or signature unlocks nothing.
-    }
+    if (signedByLead(publicKeyPem, UNLOCK_MESSAGE(name, token), signature)) return true
   }
   return false
 }
