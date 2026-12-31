@@ -2,6 +2,7 @@
 // is stubbed at the PageDoc call that fails.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LoroDoc, LoroList, LoroMap, LoroText } from 'loro-crdt'
+import { agentBoxes } from '../src/agentView'
 import { importParts } from '../src/importParts'
 import { resetLoroFaults } from '../src/loroFaults'
 import { PageDoc } from '../src/page'
@@ -76,15 +77,14 @@ describe('recoverPage', () => {
     expect(stored).toEqual(before)
   })
 
-  it('keeps where a box is, its size, that it is private and the stacking order', () => {
+  it('keeps where a box is, its size and the stacking order', () => {
     const { p, rows, add } = page()
     const one = add('one', { x: 40, y: 70, width: 222 })
     add('two')
-    p.updateBox(one, { private: true, height: 90 })
+    p.updateBox(one, { height: 90 })
     p.bringToFront(one)
     const got = open(recoverPage([...rows, NOISE]).page)
     const boxes = got.stackOrder().map((id) => got.getBox(id)!)
-    expect(boxes.map((b) => b.private)).toEqual([false, true])
     expect(boxes[1]).toMatchObject({ x: 40, y: 70, width: 222, height: 90 })
     expect(got.needsLayout()).toBe(false)
   })
@@ -147,6 +147,62 @@ describe('recoverPage', () => {
     expect(texts(got.page)).toEqual([`${NOT_IN_LATEST}\ngone`])
   })
 
+  describe('gives agents no text of any box', () => {
+    const shared = (bytes: Uint8Array | null) => agentBoxes(open(bytes)).filter((b) => !b.private)
+    /** 'secret' is marked private after a change that breaks another box, then goes on as `then` says. */
+    const cases: Array<[string, (p: PageDoc, id: string) => void]> = [
+      ['marked private and typed into since', (p, id) => type(p, id, ', more')],
+      ['marked private and broken since', (p, id) => type(p, id, ' BROKEN')],
+      ['marked private and deleted since', (p, id) => p.deleteBox(id)],
+    ]
+    it.each(cases)('%s', (_, then) => {
+      const { p, rows, add } = page()
+      const other = add('one')
+      const secret = add('secret')
+      type(p, other, ' BROKEN')
+      p.updateBox(secret, { private: true })
+      then(p, secret)
+      brokenBoxes()
+      const got = recoverPage(rows)
+      expect(texts(got.page).join()).toContain('secret')
+      expect(shared(got.page)).toEqual([])
+    })
+
+    it('when the change that marked it private waits for one that cannot be read', () => {
+      const { p, rows, add } = page()
+      const secret = add('secret')
+      type(p, secret, ' text')
+      p.updateBox(secret, { private: true })
+      const got = recoverPage([rows[0]!, NOISE, ...rows.slice(2)])
+      expect(texts(got.page).join()).toContain('secret')
+      expect(shared(got.page)).toEqual([])
+    })
+  })
+
+  it('leaves out a box nested too deep to be drawn, and gives the others', () => {
+    const { rows, add } = page()
+    add('good')
+    let deep = para('deep')
+    for (let i = 0; i < 300; i++) deep = { type: 'blockquote', content: [deep] }
+    add('x', { content: [deep] })
+    // With nothing else wrong, too: such a page does not open either.
+    for (const stored of [rows, [...rows, NOISE]]) {
+      const got = recoverPage(stored)
+      expect(got).toMatchObject({ damaged: true, unreadable: 1 })
+      expect(texts(got.page)).toEqual(['good'])
+    }
+  })
+
+  it('gives the other boxes of a row that holds an unreadable one, when another row cannot be loaded', () => {
+    const { p, add } = page()
+    add('one')
+    add('BROKEN')
+    brokenBoxes()
+    const got = recoverPage([NOISE, p.doc.export({ mode: 'snapshot' })])
+    expect(got).toMatchObject({ damaged: true, unreadable: 1 })
+    expect(texts(got.page)).toEqual(['one'])
+  })
+
   it('gives no page when nothing can be read', () => {
     expect(recoverPage([NOISE])).toEqual({ damaged: true, page: null, unreadable: 0, leftOut: 1, twice: 0, gaveUp: false })
   })
@@ -154,7 +210,7 @@ describe('recoverPage', () => {
   it('stops after a number of failed reads, and says so', () => {
     const { rows, add } = page()
     add('one')
-    const got = recoverPage([...rows, ...Array.from({ length: 200 }, () => NOISE)], 10)
+    const got = recoverPage([...rows, ...Array.from({ length: 200 }, () => NOISE)], 12)
     expect(got.gaveUp).toBe(true)
     expect(texts(got.page)).toEqual(['one'])
   })

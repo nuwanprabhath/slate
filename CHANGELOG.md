@@ -14,7 +14,8 @@ A page that does not open shows what can still be read of it, and a sync that is
 
 - A page that does not open now shows what can still be read of it, and says which boxes or later changes could not be read. "Save as
   a new page" puts that in a page of its own beside the original, which syncs like any other. Nothing is written until you
-  press it, and what is stored of the original is never changed.
+  press it, and what is stored of the original is never changed. Every box on the new page starts out private, hidden from AI
+  agents, until you unlock it.
 
 ### Changed
 

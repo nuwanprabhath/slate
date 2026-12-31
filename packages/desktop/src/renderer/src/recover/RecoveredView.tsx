@@ -19,12 +19,26 @@ function losses(r: RecoveredPage): string[] {
 function ReadOnlyBox({ page, box }: { page: PageDoc; box: BoxState }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    const fragment = renderStaticHtml(schema, page.doc, box.contentId, document)
-    ref.current!.replaceChildren(...(fragment ? [fragment] : []))
+    let shown: Node | string | null
+    try {
+      shown = renderStaticHtml(schema, page.doc, box.contentId, document)
+    } catch {
+      shown = 'This box cannot be shown here.'
+    }
+    ref.current!.replaceChildren(...(shown === null ? [] : [shown]))
   }, [page, box])
   // A link would lead the window away from the notes; it opens from the saved page.
   return <div ref={ref} className="slate-box-content recovered-box" data-testid="recovered-box" style={{ width: box.width }} onClick={(e) => e.preventDefault()} />
 }
+
+export const CannotOpen = () => (
+  <div className="recovered">
+    <div className="recovered-notice" role="status" data-testid="recovered-notice">
+      <h2>Slate could not open this page</h2>
+      <p>It is still stored. Restart Slate and open it again.</p>
+    </div>
+  </div>
+)
 
 /** Shown in place of a page that does not open: what can be read of it, what cannot, and a way to keep it. */
 export function RecoveredView({ nb, pageId, onOpen }: { nb: NotebookDoc; pageId: string; onOpen: (id: string) => void }) {
@@ -57,15 +71,7 @@ export function RecoveredView({ nb, pageId, onOpen }: { nb: NotebookDoc; pageId:
         </p>
       </div>
     )
-  if (result === 'failed' || !result.damaged)
-    return (
-      <div className="recovered">
-        <div className="recovered-notice" role="status" data-testid="recovered-notice">
-          <h2>Slate could not open this page</h2>
-          <p>It is still stored. Restart Slate and open it again.</p>
-        </div>
-      </div>
-    )
+  if (result === 'failed' || !result.damaged) return <CannotOpen />
 
   const copy = saved ?? findCopy(nb, pageId)
   const save = () => {
@@ -88,6 +94,7 @@ export function RecoveredView({ nb, pageId, onOpen }: { nb: NotebookDoc; pageId:
             {line}
           </p>
         ))}
+        {bytes && <p className="recovered-loss">In the new page every box starts out private, hidden from AI agents, as Slate cannot tell which ones were. The lock on a box changes that.</p>}
         {copy && <p data-testid="recovered-saved">{saved ? `Saved as “${copy.title}”.` : `“${copy.title}” is already in this section.`}</p>}
         {error && (
           <p className="recovered-error" role="alert">

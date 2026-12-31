@@ -8,7 +8,7 @@ import type { PMJSON } from './plaintext'
 export interface RecoveredPage {
   /** False when the whole page reads: whatever kept it from opening, it was not what is stored. */
   damaged: boolean
-  /** A new page document holding every box that could be read; null when none could. */
+  /** A new page document holding every box that could be read, each marked private; null when none could. */
   page: Uint8Array | null
   /** Boxes known to be on the page that could not be read. */
   unreadable: number
@@ -27,7 +27,19 @@ export const NOT_IN_LATEST = 'Not on the latest version of the page Slate could 
  * Failed reads allowed in all. Each costs some of Loro's memory for good and counts towards `loroIsWorn`, so whoever
  * goes on using Loro afterwards runs this where it has an instance of its own.
  */
-const MAX_FAILURES = 24
+const MAX_FAILURES = 40
+
+/** Far deeper than anyone nests a list, and well within what a window can draw. */
+const MAX_DEPTH = 200
+
+function tooDeep(content: PMJSON | null): boolean {
+  let level = content?.content ?? []
+  for (let depth = 1; level.length > 0; depth++) {
+    if (depth > MAX_DEPTH) return true
+    level = level.flatMap((node) => node.content ?? [])
+  }
+  return false
+}
 
 /** A number a damaged change may have left as anything, within what a page can show. */
 const within = (n: number, min: number, max: number): number => (Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min)
@@ -36,15 +48,21 @@ type Boxes = Map<string, { box: BoxState; content: PMJSON | null }>
 
 /**
  * Reads what can still be read of a page that does not open. `parts` are its stored rows, and are only read. No one
- * way of reading gets everything: box by box from all the rows gives the latest text, but not a box that a damaged
- * change broke; without that change such a box reads, but edits built on the change are missing. So both are done,
- * and a box on which they differ is given both ways.
+ * way of reading gets everything: box by box from all the rows that load gives the latest text, but not a box that a
+ * damaged change broke; without that change such a box reads, but edits built on the change are missing. So both are
+ * done, and a box on which they differ is given both ways.
  */
 export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAILURES): RecoveredPage {
   let failures = 0
+  /** Finding the rows that load leaves some for reading them. */
+  let allowed = Math.ceil(maxFailures * 0.75)
+  let gaveUp = false
   /** `read` on a doc of its own, since a doc that failed inside Loro cannot be used again; undefined when it fails. */
   const withRows = <T>(rows: readonly Uint8Array[], read: (page: PageDoc) => T): T | undefined => {
-    if (failures >= maxFailures) return undefined
+    if (failures >= allowed) {
+      gaveUp = true
+      return undefined
+    }
     const doc = new LoroDoc()
     try {
       importParts(doc, rows)
@@ -61,16 +79,21 @@ export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAIL
       }
     }
   }
-  /** Undefined for a box whose content is not a box's content at all: `boxContent` calls that empty, as it is to an editor. */
+  /**
+   * Undefined for a box whose content is not a box's content at all (`boxContent` calls that empty, as it is to an
+   * editor), or is nested too deep to be drawn.
+   */
   const readBox = (page: PageDoc, id: string) => {
     const box = page.copyBox(id) && page.getBox(id)
-    return box && { box, content: page.boxContent(id) }
+    if (!box) return undefined
+    const content = page.boxContent(id)
+    return tooDeep(content) ? undefined : { box, content }
   }
   const allBoxes = (page: PageDoc): Boxes =>
     new Map(
       page.boxIds().map((id) => {
         const found = readBox(page, id)
-        if (!found) throw new Error('A box without content')
+        if (!found) throw new Error('A box that cannot be shown')
         return [id, found]
       }),
     )
@@ -78,12 +101,34 @@ export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAIL
   const whole = withRows(parts, allBoxes)
   if (whole) return { damaged: false, page: null, unreadable: 0, leftOut: 0, twice: 0, gaveUp: false }
 
+  /** The rows that read together, as `read` has it. Damaged rows are few, so a group that fails is halved. */
+  const together = <T>(rows: readonly Uint8Array[], read: (page: PageDoc) => T): { kept: Uint8Array[]; found: T | undefined } => {
+    let kept: Uint8Array[] = []
+    let found: T | undefined
+    const add = (group: readonly Uint8Array[]): void => {
+      if (group.length === 0) return
+      const all = withRows([...kept, ...group], read)
+      if (all !== undefined) {
+        kept = [...kept, ...group]
+        found = all
+      } else if (group.length > 1) {
+        const half = group.length >> 1
+        add(group.slice(0, half))
+        add(group.slice(half))
+      }
+    }
+    add(rows)
+    return { kept, found }
+  }
+
+  const loaded = together(parts, (page) => page.boxIds())
+  allowed = maxFailures
+  const ids = loaded.found ?? []
   const latest: Boxes = new Map()
   const unreadable = new Set<string>()
-  const ids = withRows(parts, (page) => page.boxIds())
-  for (let next = 0; ids && next < ids.length; next++) {
+  for (let next = 0; next < ids.length; next++) {
     // One doc for as many boxes as it lasts, and a new one after a box that fails.
-    withRows(parts, (page) => {
+    withRows(loaded.kept, (page) => {
       for (; next < ids.length; next++) {
         const id = ids[next]!
         const found = readBox(page, id)
@@ -93,23 +138,7 @@ export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAIL
     })
     if (next < ids.length) unreadable.add(ids[next]!)
   }
-
-  let kept: Uint8Array[] = []
-  let without: Boxes = new Map()
-  /** Adds the rows that read together with those kept. Damaged rows are few, so a group that fails is halved. */
-  const add = (rows: readonly Uint8Array[], known = false): void => {
-    if (rows.length === 0) return
-    const read = known ? undefined : withRows([...kept, ...rows], allBoxes)
-    if (read) {
-      kept = [...kept, ...rows]
-      without = read
-    } else if (rows.length > 1) {
-      const half = rows.length >> 1
-      add(rows.slice(0, half))
-      add(rows.slice(half))
-    }
-  }
-  add(parts, true)
+  const { kept, found: without = new Map() as Boxes } = unreadable.size === 0 ? { kept: loaded.kept } : together(loaded.kept, allBoxes)
 
   const out = new PageDoc()
   let count = 0
@@ -118,7 +147,8 @@ export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAIL
     const blocks = content?.content ?? []
     const height = box.height === undefined ? {} : { height: within(box.height, 1, 20_000) }
     const first: PMJSON[] = label === undefined ? [] : [{ type: 'paragraph', content: [{ type: 'text', text: label }] }]
-    out.addBoxCopies([{ x: within(box.x, 0, 50_000), y: within(box.y, 0, 1_000_000), width: within(box.width, 120, 5000), ...height, private: box.private, content: [...first, ...blocks] }])
+    // Private whatever it says itself: the change that made it private may be the one that cannot be read.
+    out.addBoxCopies([{ x: within(box.x, 0, 50_000), y: within(box.y, 0, 1_000_000), width: within(box.width, 120, 5000), ...height, private: true, content: [...first, ...blocks] }])
     count++
   }
   const back = (boxes: Boxes) => [...boxes.values()].sort((a, b) => a.box.z - b.box.z || (a.box.id < b.box.id ? -1 : 1))
@@ -130,12 +160,12 @@ export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAIL
       if (JSON.stringify(other.content) === JSON.stringify(found.content)) continue
       twice++
       put(found, WITHOUT_CHANGE)
-    } else put(found, ids && !unreadable.has(id) ? NOT_IN_LATEST : undefined)
+    } else put(found, unreadable.has(id) ? undefined : NOT_IN_LATEST)
     unreadable.delete(id)
   }
   // Two versions of a box lie on the same spot: the editor moves them apart once it knows their heights.
   if (twice > 0) out.setNeedsLayout(true)
   const page = count === 0 ? null : out.doc.export({ mode: 'snapshot' })
   out.doc.free()
-  return { damaged: true, page, unreadable: unreadable.size, leftOut: parts.length - kept.length, twice, gaveUp: failures >= maxFailures }
+  return { damaged: true, page, unreadable: unreadable.size, leftOut: parts.length - kept.length, twice, gaveUp }
 }

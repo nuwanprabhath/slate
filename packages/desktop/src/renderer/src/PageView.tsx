@@ -5,7 +5,7 @@ import type { ConflictRecord } from '@slate/sync'
 import { currentSession } from './currentSession'
 import { FindBar } from './find/FindBar'
 import { closePageSession, openPageSession } from './find/notesReplace'
-import { RecoveredView } from './recover/RecoveredView'
+import { CannotOpen, RecoveredView } from './recover/RecoveredView'
 import { ConflictResolver } from './sync/ConflictResolver'
 
 /** Read by the e2e test hooks; cheap enough to keep in production builds. */
@@ -77,7 +77,11 @@ export function PageView({ nb, item, onOpenPage }: { nb: NotebookDoc; item: Tree
     [refreshConflicts],
   )
 
-  const recovered = <RecoveredView nb={nb} pageId={pageId} onOpen={onOpenPage} />
+  const recovered = (
+    <CanvasGuard fallback={<CannotOpen />}>
+      <RecoveredView nb={nb} pageId={pageId} onOpen={onOpenPage} />
+    </CanvasGuard>
+  )
   return (
     <div
       className="page-view"
