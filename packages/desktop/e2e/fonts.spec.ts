@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { createBoxAt, expect, MOD, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, MOD, test } from './fixtures'
 
 async function openAppearance(page: Page) {
   await page.keyboard.press(`${MOD}+,`)
@@ -42,6 +42,7 @@ test('the note font applies to plain text but not to a run with its own font', a
   await page.keyboard.press(`${MOD}+a`)
   await page.getByTestId('tb-font').selectOption('monospace')
   await page.locator('[data-testid="box-editor"]').focus()
+  await focusSettled(page)
   await page.keyboard.press('ArrowRight')
   // ProseMirror adopts a native selection change on the next selectionchange event: let a frame pass.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))))

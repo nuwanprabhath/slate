@@ -1,5 +1,5 @@
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { createBoxAt, expect, MOD, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, MOD, test } from './fixtures'
 
 const PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -13,6 +13,7 @@ const writePng = (app: ElectronApplication) =>
 /** As a person does it: caret at the start, shift+click at the end. */
 async function selectAcross(page: Page, box: Locator) {
   await box.locator('p').first().click()
+  await focusSettled(page)
   await page.keyboard.press('Home')
   await page.keyboard.down('Shift')
   await box.locator('p').last().click()

@@ -1,5 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test'
-import { createBoxAt, expect, MOD, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, MOD, test } from './fixtures'
 
 /** A box taller than its text (a resized box), holding text, then "a", a picture and an empty line. */
 async function tallBoxWithPicture(app: ElectronApplication, page: Page) {
@@ -47,6 +47,7 @@ test('shift+click in the empty space below a box text selects through to the end
   const a = (await box.locator('p', { hasText: /^a$/ }).boundingBox())!
   const img = (await box.locator('img').boundingBox())!
   await page.mouse.click(a.x + 2, a.y + a.height / 2)
+  await focusSettled(page)
   await page.keyboard.press('Home')
   await page.keyboard.down('Shift')
   await page.mouse.click(a.x + 60, img.y + img.height + 150)

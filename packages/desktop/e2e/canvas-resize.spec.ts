@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { expect, launchApp, MOD, test } from './fixtures'
+import { expect, focusSettled, launchApp, MOD, test } from './fixtures'
 import { boxWithText, drag, rect } from './canvasHelpers'
 
 async function pull(page: Page, box: Locator, testId: string, dx: number, dy: number) {
@@ -34,6 +34,7 @@ test('the bottom edge sets a min height, never below the content, and undo resto
   await expect.poll(async () => round(await rect(a)).height).toBe(before.height + 120)
   // Typing still grows it only when the content outgrows the min height; it stays at least that tall.
   await a.locator('.slate-box-content').click()
+  await focusSettled(page)
   await page.keyboard.press('End')
   await page.keyboard.type(' more')
   expect(round(await rect(a)).height).toBe(before.height + 120)

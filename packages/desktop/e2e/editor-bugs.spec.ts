@@ -1,5 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test'
-import { createBoxAt, expect, MOD, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, MOD, test } from './fixtures'
 
 const PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
@@ -29,6 +29,7 @@ for (const where of ['after typing', 'in a fresh line']) {
     // Under load the toolbar's change can land after the keys below; the text must be styled first.
     await expect(page.locator('[data-testid="box-editor"] [style*="32px"]').first()).toBeVisible()
     await page.locator('[data-testid="box-editor"]').focus()
+    await focusSettled(page)
     await page.keyboard.press('End')
     if (where === 'in a fresh line') await page.keyboard.press('Enter')
     // The caret is measured once the browser has laid the new line out, which can take frames.

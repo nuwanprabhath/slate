@@ -1,5 +1,5 @@
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { expect, MOD, test } from './fixtures'
+import { expect, focusSettled, MOD, test } from './fixtures'
 import { boxWithText, rect } from './canvasHelpers'
 
 /** A plain click on a box's title bar, as the maintainer does it: it selects that box. */
@@ -144,6 +144,7 @@ test('Esc cancels the cut mark, and so does editing the box', async ({ page }) =
   await page.keyboard.press(`${MOD}+x`)
   await expect(a).toHaveClass(/is-cut/)
   await a.locator('.slate-box-content').click()
+  await focusSettled(page)
   await page.keyboard.press('End')
   await page.keyboard.type('!')
   await expect(a).not.toHaveClass(/is-cut/)

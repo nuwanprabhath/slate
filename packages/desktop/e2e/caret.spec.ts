@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { createBoxAt, expect, MOD, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, MOD, test } from './fixtures'
 
 const frame = (page: Page) =>
   page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))))
@@ -71,6 +71,7 @@ test('the caret follows a larger size and another font', async ({ page }) => {
   await page.getByTestId('tb-size').selectOption('32px')
   await page.getByTestId('tb-font').selectOption('monospace')
   await page.locator('[data-testid="box-editor"]').focus()
+  await focusSettled(page)
   await page.keyboard.press('End')
   await frame(page)
   const m = await measure(page)

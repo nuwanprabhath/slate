@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { createBoxAt, expect, MOD, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, MOD, test } from './fixtures'
 
 const REPLACE_KEY = process.platform === 'darwin' ? 'Meta+Alt+f' : 'Control+h'
 
@@ -135,6 +135,7 @@ test('find in notes: a match added after the search makes the preview stale, and
 
   // Another "cat" before the unticked one: occurrence 1 is now the unticked "cat".
   await page.getByTestId('box').click()
+  await focusSettled(page)
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home')
   await page.keyboard.type('cat ')
   await expect(page.getByTestId('box')).toHaveText(['cat keep cat, change cat'])
