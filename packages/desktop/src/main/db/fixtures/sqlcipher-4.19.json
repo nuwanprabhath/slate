@@ -1,0 +1,9 @@
+{
+  "made": "Slate 0.10.1 (@slate/native with SQLCipher 4.19.0), through openDatabase + DocStore; pages 12 to 15 are only in the -wal, as a crash leaves them",
+  "sqliteVersion": "3.53.4",
+  "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "sha256": "813169b0f82284b863f6987f0c714bd750141e6eaf3387f0606a7c9751b01e4b",
+  "walSha256": "b3682a643c2671b5c68e85f7cf443a416a895ea5646fd54f04b55a39aa06deed",
+  "pages": 16,
+  "pagesInWal": 4
+}

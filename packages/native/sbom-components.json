@@ -17,11 +17,11 @@
   },
   {
     "name": "sqlcipher",
-    "version": "4.19.0",
+    "version": "4.22.0",
     "description": "SQLCipher community edition amalgamation, compiled into slate_native.node (one patch: cipher_fips_status)",
     "licenses": [{ "license": { "id": "BSD-3-Clause" } }],
-    "purl": "pkg:github/sqlcipher/sqlcipher@v4.19.0",
-    "hashes": [{ "alg": "SHA-256", "content": "7075f96cbabe45b4ecfc2e6b1745a625f856f695b0827a5506ce9ed85b906aa0" }]
+    "purl": "pkg:github/sqlcipher/sqlcipher@v4.22.0",
+    "hashes": [{ "alg": "SHA-256", "content": "da37fa00352b7f95fbea49edbe564bceb6279ba780fe011caf6c3bf4d9807089" }]
   },
   {
     "name": "better-sqlite3-multiple-ciphers",

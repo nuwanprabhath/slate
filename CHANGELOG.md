@@ -6,6 +6,11 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The notes database runs on SQLCipher 4.22.0 (SQLite 3.55.0) instead of 4.19.0. The file format is the same: notes written by
+  either version open in the other, in the standard and FIPS profiles.
+
 ## [0.10.1] - 2026-12-24
 
 A fix for a window that could stay hidden, and Dependabot's updates (#32, #33).
