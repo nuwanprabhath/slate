@@ -107,7 +107,7 @@ export function memoryLocal(opts: { canReplace?: boolean } = {}): MemoryLocal {
       synced.add(name)
     },
     async addConflict(c) {
-      this.conflicts.push(c)
+      if (!this.conflicts.some((known) => known.id === c.id)) this.conflicts.push(c)
     },
     async notify(message) {
       this.notes.push(message)

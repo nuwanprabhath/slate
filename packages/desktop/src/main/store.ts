@@ -225,7 +225,7 @@ export class DocStore {
 
   addConflict(c: ConflictRecord): void {
     this.db
-      .prepare('INSERT INTO conflicts (id, page_id, box_id, device, mine, theirs, merged, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .prepare('INSERT OR IGNORE INTO conflicts (id, page_id, box_id, device, mine, theirs, merged, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(c.id, c.pageId, c.boxId, c.device, c.mine, c.theirs, c.merged, c.at)
   }
 

@@ -99,9 +99,10 @@ interface PullState {
   taken: Map<string, number>
   /** An earlier pull was cut off: `remote` does not hold every file since `base`, but `taken` covers them. */
   resumed: boolean
-  conflicts: Map<string, { mine: string; device: string }>
-  /** Boxes a remote change deleted while edited here, as they were before the import. */
-  restores: Map<string, { box: BoxState; content: PMJSON | null }>
+  /** By box. `id` is the listed conflict's, given before anything is stored, so a run that repeats this lists it once. */
+  conflicts: Map<string, { id: string; mine: string; device: string }>
+  /** Boxes a remote change deleted while edited here, as they were before the import; `as` is the id each is put back under. */
+  restores: Map<string, { as: string; box: BoxState; content: PMJSON | null }>
 }
 
 /**
@@ -113,8 +114,8 @@ interface Unsettled {
   base: string
   taken: Array<[string, number]>
   localEdited: string[]
-  conflicts: Array<[string, { mine: string; device: string }]>
-  restores: Array<[string, { box: BoxState; content: PMJSON | null }]>
+  conflicts: Array<[string, { id: string; mine: string; device: string }]>
+  restores: Array<[string, { as: string; box: BoxState; content: PMJSON | null }]>
 }
 
 export const RESTORED_MESSAGE = 'A box deleted on another device was restored because you edited it'
@@ -778,12 +779,12 @@ export class SyncEngine {
       if (!state.localEdited.has(id)) continue
       if (!state.base) continue
       const known = state.conflicts.get(id)
-      state.conflicts.set(id, { mine: known?.mine ?? boxMarkdown(state.doc, id), device })
+      state.conflicts.set(id, { id: known?.id ?? newId(), mine: known?.mine ?? boxMarkdown(state.doc, id), device })
     }
     for (const id of touched.deleted) {
       const box = page.getBox(id)
       if (!state.localEdited.has(id) || state.restores.has(id) || !box) continue
-      state.restores.set(id, { box, content: page.boxContent(id) })
+      state.restores.set(id, { as: newId(), box, content: page.boxContent(id) })
     }
   }
 
@@ -841,8 +842,8 @@ export class SyncEngine {
 
   private conflictsOf(docId: string, state: PullState): ConflictRecord[] {
     const theirs = this.theirs(state)
-    return [...state.conflicts].map(([boxId, { mine, device }]) => ({
-      id: newId(),
+    return [...state.conflicts].map(([boxId, { id, mine, device }]) => ({
+      id,
       pageId: docId,
       boxId,
       device,
@@ -857,16 +858,15 @@ export class SyncEngine {
   private restoreBoxes(state: PullState): { boxes: number; update: Uint8Array } | null {
     if (state.restores.size === 0) return null
     const page = new PageDoc(state.doc)
-    const missing = [...state.restores.values()].filter(({ box }) => !page.getBox(box.id))
+    const missing = [...state.restores.values()].filter(({ as, box }) => !page.getBox(box.id) && !page.getBox(as))
     if (missing.length === 0) return null
     // A new local change (fresh box ids), so it goes out with this device's next push.
     return withHandles((h) => {
       const from = h.own(state.doc.oplogVersion())
-      for (const { box, content } of missing) {
-        const id = page.addBox({ x: box.x, y: box.y, width: box.width, content: content?.content ?? [] })
-        if (box.private) page.updateBox(id, { private: true })
-      }
-      state.doc.commit()
+      page.addBoxCopies(
+        missing.map(({ box, content }) => ({ x: box.x, y: box.y, width: box.width, private: box.private, content: content?.content ?? [] })),
+        missing.map(({ as }) => as),
+      )
       return { boxes: missing.length, update: state.doc.export({ mode: 'update', from }) }
     })
   }

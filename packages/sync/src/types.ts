@@ -143,6 +143,7 @@ export interface LocalStore {
   /** The blobs not yet pushed to this remote, as one set difference rather than a query per blob. */
   unsyncedBlobNames(): Promise<string[]>
   markBlobSynced(name: string): Promise<void>
+  /** A conflict whose id is already listed is left as it is: a sync that was stopped may say it again. */
   addConflict(c: ConflictRecord): Promise<void>
   notify(message: string): Promise<void>
 }

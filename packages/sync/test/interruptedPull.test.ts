@@ -121,13 +121,13 @@ describe('a pull cut off partway', () => {
     expect(a.notes).toEqual([])
   })
 
-  it('puts the box back when the device stops at any single write', async () => {
+  it('puts the box back and lists the conflict, once each, when the device stops at any single write', async () => {
     let writes = Infinity
     for (let stopAt = 0; stopAt < writes; stopAt++) {
-      const { remote, a, b, one } = await world()
-      editPage(b, PAGE, (p) => p.deleteBox(one))
+      const { remote, a, b, one, two } = await world()
+      editPage(b, PAGE, (p) => (p.deleteBox(one), appendText(p, two, ' theirs')))
       await sync(remote, b, 'B')
-      editPage(a, PAGE, (p) => appendText(p, one, ' mine'))
+      editPage(a, PAGE, (p) => (appendText(p, one, ' mine'), appendText(p, two, ' mine')))
       let n = 0
       const stopping = { ...a }
       for (const name of ['appendRemote', 'setMeta', 'setBytesMeta', 'markSeen', 'addConflict'] as const) {
@@ -141,10 +141,10 @@ describe('a pull cut off partway', () => {
       if (report.status === 'idle-synced') writes = stopAt
       await sync(remote, a, 'A')
       await sync(remote, a, 'A')
-      // Stopped between putting the box back and noting it, the device may put it back twice; never not at all.
-      const now = texts(a)
-      expect(now.filter((t) => t === 'one mine').length, `stopped at write ${stopAt}: ${now.join(', ')}`).toBeGreaterThanOrEqual(1)
-      expect(now).toContain('two')
+      const at = `stopped at write ${stopAt}`
+      expect(texts(a).filter((t) => !t?.startsWith('two')), at).toEqual(['one mine'])
+      expect(texts(a), at).toHaveLength(2)
+      expect(a.conflicts.map((c) => c.boxId), at).toEqual([two])
     }
     expect(writes).toBeGreaterThan(8)
   })
