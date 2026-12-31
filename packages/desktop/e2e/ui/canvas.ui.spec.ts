@@ -1,5 +1,5 @@
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { expect, MOD, test } from '../fixtures'
+import { expect, focusSettled, MOD, test } from '../fixtures'
 import { boxWithText, moveBoxTo, rect } from '../canvasHelpers'
 import { reviewUi } from './review'
 
@@ -84,6 +84,7 @@ test('UI: an image inside a shift+click selection, and a clicked image', async (
       const above = await rect(lines.first())
       const below = await rect(lines.last())
       await p.mouse.click(above.x + 20, above.y + above.height / 2)
+      await focusSettled(p)
       await p.keyboard.press('End')
       await p.keyboard.down('Shift')
       await p.mouse.click(below.x + 4, below.y + below.height / 2)

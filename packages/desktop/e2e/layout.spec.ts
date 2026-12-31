@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { createBoxAt,expect, launchApp, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, launchApp, test } from './fixtures'
 
 async function newBox(page: Page, x: number, y: number, text: string) {
   await createBoxAt(page, x, y)
@@ -18,6 +18,7 @@ test('a growing box pushes the box below it down', async ({ page }) => {
   const below = page.getByTestId('box').filter({ hasText: 'below' })
   const before = (await below.boundingBox())!.y
   await top.getByTestId('box-editor').click()
+  await focusSettled(page)
   await page.keyboard.press('End')
   for (let i = 0; i < 8; i++) await page.keyboard.press('Enter')
   await page.keyboard.type('more')

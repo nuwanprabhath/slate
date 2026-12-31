@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { startFakeDrive, type FakeDrive } from '../../sync/test/fakeDrive'
-import { createBoxAt,expect, launchApp, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, launchApp, test } from './fixtures'
 
 const LINE_END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End'
 
@@ -92,6 +92,7 @@ test.describe.serial('OneDrive sync between two devices', () => {
       [b, ' edit-on-B'],
     ] as const) {
       await page.getByTestId('box-editor').click()
+      await focusSettled(page)
       await page.keyboard.press(LINE_END)
       await page.keyboard.type(text)
       await expect(page.getByTestId('box-editor')).toContainText(text.trim())

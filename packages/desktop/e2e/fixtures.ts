@@ -89,12 +89,25 @@ export async function clickMenu(app: ElectronApplication, id: string): Promise<v
 }
 
 /**
+ * Waits until an editor that has just taken the focus is done with it. ProseMirror sets a 20 ms timer on focus that puts
+ * its own selection back in the page if the two differ. A key that moves the caret is known to ProseMirror only at the
+ * next selectionchange, so when the timer fires in between, the move is lost: a test's keys come fast enough for that, a
+ * person's do not. Timers of one length fire in the order they were set, so this one resolves after ProseMirror's.
+ * Call it between giving an existing box the focus and pressing a caret key; createBoxAt does it for a new box.
+ */
+export async function focusSettled(page: Page): Promise<void> {
+  await expect(page.locator('[data-testid="box-editor"]:focus')).toHaveCount(1)
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 20)))
+}
+
+/**
  * Double-click on empty canvas makes a box there and focuses it (a single click only places a caret). Resolves once the
  * new box has the focus: keys and a paste sent before that go to the page, and the box stays empty.
  */
 export async function createBoxAt(page: Page, x: number, y: number): Promise<void> {
   await page.getByTestId('canvas').dblclick({ position: { x, y } })
   await expect(page.locator('[data-testid="box-editor"]:focus')).toHaveText('')
+  await focusSettled(page)
 }
 
 /**

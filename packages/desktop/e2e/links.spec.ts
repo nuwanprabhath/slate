@@ -1,5 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test'
-import { createBoxAt, expect, MOD, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, MOD, test } from './fixtures'
 
 const editor = (page: Page) => page.locator('[data-testid="box-editor"]:focus')
 const writeText = (app: ElectronApplication, text: string) => app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text)
@@ -47,7 +47,7 @@ test('Mod+K links the selected word, prefills on edit and removes', async ({ pag
   await expect(link).toHaveAttribute('href', 'https://example.com')
 
   // The popover hands focus back asynchronously; a key sent before that is lost.
-  await expect(editor(page)).toBeVisible()
+  await focusSettled(page)
   await page.keyboard.press('ArrowLeft')
   await expect.poll(() => page.evaluate(() => window.getSelection()?.anchorOffset)).toBe(3)
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
@@ -125,6 +125,7 @@ test('paste as plain text, and the setting off, insert the URL as text', async (
 
   await page.evaluate(() => window.slate.settings.set({ linkPastedUrls: false }))
   await page.locator('[data-testid="box-editor"]').click()
+  await focusSettled(page)
   await page.keyboard.press('End')
   await page.keyboard.type(' off ')
   await paste(app)

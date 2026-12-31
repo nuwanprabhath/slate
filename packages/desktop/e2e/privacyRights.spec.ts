@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { createBoxAt, expect, launchApp, MOD, test } from './fixtures'
+import { createBoxAt, expect, focusSettled, launchApp, MOD, test } from './fixtures'
 import type { PrivacyStatus } from '../src/shared/api'
 import { CONSENT_FEATURES, DISCLOSURES } from '../src/shared/privacy/consent'
 
@@ -126,7 +126,7 @@ test('Erase edit history is offered only with sync off; the page keeps what it s
   await page.evaluate(() => window.slate.settings.set({ syncProvider: null }))
   // A word typed and deleted: the history the erase removes.
   await editor.click()
-  await expect(page.locator('[data-testid="box-editor"]:focus')).toBeVisible()
+  await focusSettled(page)
   await page.keyboard.press('End')
   await page.keyboard.type(' ZEBRA')
   for (let i = 0; i < ' ZEBRA'.length; i++) await page.keyboard.press('Backspace')
@@ -140,7 +140,7 @@ test('Erase edit history is offered only with sync off; the page keeps what it s
   await expect(page.getByTestId('settings-dialog')).toBeHidden()
   await expect(editor).toHaveText('current words')
   await editor.click()
-  await expect(page.locator('[data-testid="box-editor"]:focus')).toBeVisible()
+  await focusSettled(page)
   for (let i = 0; i < 3; i++) await page.keyboard.press(`${MOD}+z`)
   await expect(editor).toHaveText('current words')
   await page.keyboard.press('End')

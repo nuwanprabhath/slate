@@ -1,4 +1,4 @@
-import { expect, MOD, test } from '../fixtures'
+import { expect, focusSettled, MOD, test } from '../fixtures'
 import { boxWithText } from '../canvasHelpers'
 import { reviewUi } from './review'
 
@@ -42,6 +42,7 @@ test('UI: find in notes replace, notes changed since the search', async ({ app, 
   await page.getByTestId('search-replace-input').fill('dog')
   await page.getByTestId('search-replace-all').click()
   await page.getByTestId('box').click()
+  await focusSettled(page)
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowLeft' : 'Home')
   await page.keyboard.type('cat ')
   await page.getByTestId('search-replace-confirm').click()
