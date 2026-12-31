@@ -117,6 +117,8 @@ export class DocStore {
   /** Per doc, the highest update id the last compaction folded into the snapshot (`loadSince`). */
   private readonly compactedThrough = new Map<string, number>()
   private readonly removals = new Map<string, number>()
+  /** Docs whose snapshot did not open: not compacted again by this store, as every failed check costs memory for good. */
+  private readonly refusedCompaction = new Set<string>()
   private readonly statements = new Map<string, Database.Statement>()
   /**
    * Per doc, how many update rows this connection believes it has: seeded by one count on the doc's
@@ -472,6 +474,7 @@ export class DocStore {
       this.prepare('INSERT INTO doc_heads (doc_id, local_seq) VALUES (?, ?) ON CONFLICT(doc_id) DO UPDATE SET local_seq = excluded.local_seq').run(docId, seq)
     })()
     this.removals.set(docId, (this.removals.get(docId) ?? 0) + 1)
+    this.refusedCompaction.delete(docId)
     this.rowCounts.set(docId, 0)
   }
 
@@ -508,6 +511,7 @@ export class DocStore {
   }
 
   compact(docId: string): void {
+    if (this.refusedCompaction.has(docId)) return
     this.beforeCompact(docId)
     this.db.transaction(() => {
       const parts = this.load(docId)
@@ -527,7 +531,10 @@ export class DocStore {
         doc.free()
       }
       // The rows are the only other copy: they go only for a snapshot that was seen to open.
-      if (snapshot === null) return
+      if (snapshot === null) {
+        this.refusedCompaction.add(docId)
+        return
+      }
       if (last !== null) this.compactedThrough.set(docId, last)
       // Only here: a compaction that bailed above left every row in place, so the count still holds.
       this.rowCounts.set(docId, 0)
@@ -542,6 +549,7 @@ export class DocStore {
     clearTimeout(this.compactTimers.get(docId))
     this.compactTimers.delete(docId)
     this.removals.set(docId, (this.removals.get(docId) ?? 0) + 1)
+    this.refusedCompaction.delete(docId)
     this.rowCounts.delete(docId)
     this.db.transaction(() => {
       this.prepare('DELETE FROM snapshots WHERE doc_id = ?').run(docId)

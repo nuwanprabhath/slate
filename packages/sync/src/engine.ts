@@ -95,6 +95,8 @@ export const ERASED_ELSEWHERE_MESSAGE =
   'A page whose edit history was erased on another device could not be merged with the changes made here. Each device keeps its own version; on a page, the other version is listed as a conflict.'
 export const ERASED_HERE_MESSAGE =
   'Changes another device made to a page whose edit history was erased here could not be merged. They are still on that device.'
+export const ERASED_KEPT_HERE_MESSAGE =
+  'A page whose edit history you erased could not be prepared for sync, so its latest changes are only on this device. Slate tries again after a restart.'
 
 /** The version range of a shallow snapshot (an erased history, GDPR-04); null for any other file. */
 function shallowRange(bytes: Uint8Array): { since: VersionVector; end: VersionVector } | null {
@@ -197,6 +199,8 @@ export class SyncEngine {
   private forgotten = false
   /** This run's answer to "which devices on the remote are older than 0.8", read once and only when needed. */
   private olderDevices: Promise<string[]> | undefined
+  /** Docs whose snapshot did not open: not compacted again by this engine, as every failed check costs memory for good. */
+  private readonly refusedCompaction = new Set<string>()
 
   constructor(opts: SyncEngineOptions) {
     this.local = opts.local
@@ -326,12 +330,13 @@ export class SyncEngine {
     return this.olderDevices
   }
 
-  /** Keeps the erased docs that wait for the next run, and says once which devices they wait for. */
+  /** Keeps the erased docs that wait for the next run, and says once what they wait for. */
   private async holdErased(held: Set<string>): Promise<void> {
     await this.local.setMeta(META.held, JSON.stringify([...held]))
     const older = held.size > 0 ? await this.readOlderDevices() : []
     // A doc held for its own snapshot (`compact`) waits for no device, so there is none to name.
-    const message = older.length > 0 ? erasedWaitsMessage(older) : ''
+    const kept = [...held].some((docId) => this.refusedCompaction.has(docId))
+    const message = older.length > 0 ? erasedWaitsMessage(older) : kept ? ERASED_KEPT_HERE_MESSAGE : ''
     if (message === ((await this.local.getMeta(META.heldNotice)) ?? '')) return
     await this.local.setMeta(META.heldNotice, message)
     if (message !== '') await this.local.notify(message)
@@ -384,11 +389,16 @@ export class SyncEngine {
   /**
    * Replaces this device's chunks for a doc with one snapshot. The snapshot is uploaded before
    * anything is removed, so a reader always finds either the chunks or a file covering them.
-   * Returns false, with nothing uploaded or removed, when the snapshot would not open again.
+   * Returns false, with nothing uploaded or removed, when the snapshot would not open again; this engine then
+   * leaves the doc's chunks as they are.
    */
   private async compact(docId: string, doc: LoroDoc, seq: number, chunks: string[]): Promise<boolean> {
+    if (this.refusedCompaction.has(docId)) return false
     const snapshot = exportVerifiedSnapshot(doc)
-    if (snapshot === null) return false
+    if (snapshot === null) {
+      this.refusedCompaction.add(docId)
+      return false
+    }
     const path = snapshotPath(docId, this.deviceId, seq)
     await this.transfer(() => this.remote.upload(path, snapshot, this.signal))
     const previous = await this.local.getMeta(META.snapshot(docId))

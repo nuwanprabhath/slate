@@ -61,7 +61,8 @@ export function importParts(doc: LoroDoc, parts: readonly Uint8Array[]): ImportS
 /**
  * The doc as a snapshot that may replace what it was loaded from, or null when a new document cannot open that
  * snapshot, read it and reach the same version. Loro promises that it can, but whoever calls this deletes the
- * only other copy next, so it is checked and not assumed: on null, keep the parts.
+ * only other copy next, so it is checked and not assumed: on null, keep the parts and do not ask again for that doc
+ * in this process. A read that fails inside Loro keeps some of its memory for good, so repeating it adds up.
  */
 export function exportVerifiedSnapshot(doc: LoroDoc): Uint8Array | null {
   const snapshot = doc.export({ mode: 'snapshot' })

@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { LoroDoc } from 'loro-crdt'
 import { PageDoc } from '@slate/core'
-import { ERASED_ELSEWHERE_MESSAGE, ERASED_HERE_MESSAGE, SyncEngine } from '../src/engine'
+import { ERASED_ELSEWHERE_MESSAGE, ERASED_HERE_MESSAGE, ERASED_KEPT_HERE_MESSAGE, SyncEngine } from '../src/engine'
 import { memoryDrive, type MemoryDrive } from './memoryDrive'
 import { addTextBox, appendText, boxText, deleteText, editPage, memoryLocal, type MemoryLocal } from './memoryLocal'
 
@@ -56,7 +56,7 @@ describe('a page erased while sync was off, then synced', () => {
     expect(text(d.local, id)).toBe('base after x y z')
   })
 
-  it('holds an erased page whose snapshot does not open, says nothing about older devices, and sends it once one does', async () => {
+  it('holds an erased page whose snapshot does not open, says so once, tries it once a run, and sends it when one opens', async () => {
     const remote = memoryDrive()
     const a = device(remote, 'A')
     const id = editPage(a.local, PAGE, (p) => addTextBox(p, 'base'))
@@ -71,13 +71,15 @@ describe('a page erased while sync was off, then synced', () => {
       return mode?.mode === 'snapshot' ? bytes.slice(0, bytes.length - 8) : bytes
     })
     try {
-      expect(await a.engine.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 0 })
+      for (let i = 0; i < 3; i++) expect(await a.engine.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 0 })
+      expect(spy.mock.calls.filter(([mode]) => mode?.mode === 'snapshot')).toHaveLength(1)
     } finally {
       spy.mockRestore()
     }
     expect([...remote.files.keys()].filter((p) => p.startsWith('docs/'))).toEqual(before)
-    expect(notices).not.toHaveBeenCalled()
-    expect(await a.engine.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 1 })
+    expect(notices.mock.calls).toEqual([[ERASED_KEPT_HERE_MESSAGE]])
+    const restarted = new SyncEngine({ local: a.local, remote, deviceId: 'A', deviceName: 'A' })
+    expect(await restarted.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 1 })
     const b = device(remote, 'B')
     await b.engine.syncOnce()
     expect(text(b.local, id)).toBe('base unpushed')
