@@ -17,7 +17,7 @@ function tempDb(): string {
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
 
 describe('compact frees the doc it decodes (FX-34)', () => {
-  it('frees it after writing the snapshot, and when a gap leaves the rows in place', () => {
+  it('frees it and the doc that checks the snapshot, and frees it when a gap leaves the rows in place', () => {
     const store = new DocStore(tempDb(), { compact: false })
     const { doc, updates } = edits(3)
     doc.free()
@@ -26,9 +26,9 @@ describe('compact frees the doc it decodes (FX-34)', () => {
     const free = vi.spyOn(LoroDoc.prototype, 'free')
     try {
       store.compact('page:a')
-      expect(free).toHaveBeenCalledTimes(1)
-      store.compact('page:gap')
       expect(free).toHaveBeenCalledTimes(2)
+      store.compact('page:gap')
+      expect(free).toHaveBeenCalledTimes(3)
       expect(store.load('page:gap')).toHaveLength(1)
     } finally {
       free.mockRestore()
@@ -266,6 +266,30 @@ describe('DocStore', () => {
     const doc = new LoroDoc()
     doc.importBatch(store.load('page:gap'))
     expect(doc.getText('t').toString()).toBe('one two three four ')
+    store.close()
+  })
+
+  it('keeps every row when the snapshot that would replace them does not open', () => {
+    const store = new DocStore(tempDb())
+    for (const u of textEdits(['one ', 'two '])) store.append('page:bad', u)
+    const real = LoroDoc.prototype.export
+    const spy = vi.spyOn(LoroDoc.prototype, 'export').mockImplementation(function (this: LoroDoc, mode) {
+      const bytes = real.call(this, mode)
+      return mode?.mode === 'snapshot' ? bytes.slice(0, bytes.length - 8) : bytes
+    })
+    try {
+      store.compact('page:bad')
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(store.load('page:bad')).toHaveLength(2)
+    const doc = new LoroDoc()
+    doc.importBatch(store.load('page:bad'))
+    expect(doc.getText('t').toString()).toBe('one two ')
+    // Only that snapshot was refused: the next compaction folds the rows as usual.
+    store.compact('page:bad')
+    expect(store.load('page:bad')).toHaveLength(1)
     store.close()
   })
 

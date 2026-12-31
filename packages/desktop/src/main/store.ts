@@ -1,6 +1,6 @@
 import type { KeyHandle } from '@slate/native'
 import { openDatabase, type Database } from './db/openDatabase'
-import { importParts } from '@slate/core'
+import { exportVerifiedSnapshot, importParts } from '@slate/core'
 import { LoroDoc } from 'loro-crdt'
 import type { ImportRecord } from '@slate/importer'
 import type { ConflictRecord } from '@slate/sync'
@@ -515,17 +515,19 @@ export class DocStore {
       const { last } = this.prepare('SELECT MAX(id) AS last FROM updates WHERE doc_id = ?').get(docId) as { last: number | null }
       // Loro's heap is reclaimed only by free(); no container handle is read here, so it goes at once.
       const doc = new LoroDoc()
-      let snapshot: Uint8Array
+      let snapshot: Uint8Array | null
       try {
         const status = importParts(doc, parts)
         // A pending update depends on one that has not arrived (a gapped sync or an unfinished import).
         // The snapshot would not contain it, so deleting the rows would destroy that edit for good:
         // leave them and let the next append reschedule, by which time the gap may have been filled.
         if (status.pending !== null && status.pending.size > 0) return
-        snapshot = doc.export({ mode: 'snapshot' })
+        snapshot = exportVerifiedSnapshot(doc)
       } finally {
         doc.free()
       }
+      // The rows are the only other copy: they go only for a snapshot that was seen to open.
+      if (snapshot === null) return
       if (last !== null) this.compactedThrough.set(docId, last)
       // Only here: a compaction that bailed above left every row in place, so the count still holds.
       this.rowCounts.set(docId, 0)

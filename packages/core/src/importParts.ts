@@ -57,3 +57,29 @@ export function importParts(doc: LoroDoc, parts: readonly Uint8Array[]): ImportS
   }
   return shallowFirst(doc, rest[at]!, parts.filter((_, i) => i !== at + 1))
 }
+
+/**
+ * The doc as a snapshot that may replace what it was loaded from, or null when a new document cannot open that
+ * snapshot, read it and reach the same version. Loro promises that it can, but whoever calls this deletes the
+ * only other copy next, so it is checked and not assumed: on null, keep the parts.
+ */
+export function exportVerifiedSnapshot(doc: LoroDoc): Uint8Array | null {
+  const snapshot = doc.export({ mode: 'snapshot' })
+  const check = new LoroDoc()
+  try {
+    const { pending } = check.import(snapshot)
+    if (pending !== null && pending.size > 0) return null
+    // Loro decodes a snapshot's containers when they are first read, so an import alone proves little.
+    check.toJSON()
+    return withHandles((h) => h.own(check.oplogVersion()).compare(h.own(doc.oplogVersion()))) === 0 ? snapshot : null
+  } catch {
+    return null
+  } finally {
+    try {
+      check.free()
+    } catch {
+      // A read that failed inside Loro leaves its doc borrowed, and freeing it throws. The answer is null already, and
+      // the caller must get that and not an error: one such doc would otherwise stop the sync of every other.
+    }
+  }
+}

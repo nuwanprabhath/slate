@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { LoroDoc } from 'loro-crdt'
 import { PageDoc } from '@slate/core'
 import { SyncAborted, SyncEngine } from '../src/engine'
 import { parseRemotePath } from '../src/paths'
@@ -21,6 +22,20 @@ const filesOf = (remote: MemoryDrive, deviceId: string, kind: 'chunk' | 'snapsho
   })
 
 const json = (local: MemoryLocal, docId = PAGE) => local.doc(docId).toJSON()
+
+/** Runs `fn` while every snapshot Loro exports is cut short, so that none of them opens. */
+async function withBadSnapshots(fn: () => Promise<void>): Promise<void> {
+  const real = LoroDoc.prototype.export
+  const spy = vi.spyOn(LoroDoc.prototype, 'export').mockImplementation(function (this: LoroDoc, mode) {
+    const bytes = real.call(this, mode)
+    return mode?.mode === 'snapshot' ? bytes.slice(0, bytes.length - 8) : bytes
+  })
+  try {
+    await fn()
+  } finally {
+    spy.mockRestore()
+  }
+}
 
 describe('SyncEngine', () => {
   it('carries a box added on A to B', async () => {
@@ -117,6 +132,29 @@ describe('SyncEngine', () => {
     expect(json(c.local)).toEqual(json(a.local))
     expect(json(b.local)).toEqual(json(a.local))
     expect(boxText(new PageDoc(c.local.doc(PAGE)), id)).toHaveLength(51)
+  })
+
+  it('keeps its chunks on the remote while the snapshot that would replace them does not open', async () => {
+    const remote = memoryDrive()
+    const a = device(remote, 'A', 1)
+    const id = editPage(a.local, PAGE, (p) => addTextBox(p, 'one'))
+    await a.engine.syncOnce()
+    await withBadSnapshots(async () => {
+      editPage(a.local, PAGE, (p) => appendText(p, id, ' two'))
+      expect(await a.engine.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 1 })
+    })
+    expect(filesOf(remote, 'A', 'snapshot')).toHaveLength(0)
+    expect(filesOf(remote, 'A', 'chunk')).toHaveLength(2)
+    const b = device(remote, 'B')
+    await b.engine.syncOnce()
+    expect(boxText(new PageDoc(b.local.doc(PAGE)), id)).toBe('one two')
+    // Once a snapshot opens again, it takes the chunks' place.
+    editPage(a.local, PAGE, (p) => appendText(p, id, ' three'))
+    await a.engine.syncOnce()
+    expect([filesOf(remote, 'A', 'snapshot').length, filesOf(remote, 'A', 'chunk').length]).toEqual([1, 0])
+    const c = device(remote, 'C')
+    await c.engine.syncOnce()
+    expect(boxText(new PageDoc(c.local.doc(PAGE)), id)).toBe('one two three')
   })
 
   it('forgetPushed: the next sync pushes every doc whole again, remote ops included (a re-cloned remote, C9)', async () => {

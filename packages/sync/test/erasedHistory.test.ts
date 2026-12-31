@@ -1,7 +1,8 @@
 // A page whose history was erased to a shallow snapshot (GDPR-04) while sync was off, then synced.
 // The engine uploads such a page as a snapshot file; a device takes it in by merging it, or by adopting it
 // when it holds nothing the snapshot lacks; anything else is kept and reported, never dropped.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { LoroDoc } from 'loro-crdt'
 import { PageDoc } from '@slate/core'
 import { ERASED_ELSEWHERE_MESSAGE, ERASED_HERE_MESSAGE, SyncEngine } from '../src/engine'
 import { memoryDrive, type MemoryDrive } from './memoryDrive'
@@ -53,6 +54,33 @@ describe('a page erased while sync was off, then synced', () => {
     const d = device(remote, 'D')
     await d.engine.syncOnce()
     expect(text(d.local, id)).toBe('base after x y z')
+  })
+
+  it('holds an erased page whose snapshot does not open, says nothing about older devices, and sends it once one does', async () => {
+    const remote = memoryDrive()
+    const a = device(remote, 'A')
+    const id = editPage(a.local, PAGE, (p) => addTextBox(p, 'base'))
+    await a.engine.syncOnce()
+    editPage(a.local, PAGE, (p) => appendText(p, id, ' unpushed'))
+    erase(a.local)
+    const before = [...remote.files.keys()].filter((p) => p.startsWith('docs/'))
+    const notices = vi.spyOn(a.local, 'notify')
+    const real = LoroDoc.prototype.export
+    const spy = vi.spyOn(LoroDoc.prototype, 'export').mockImplementation(function (this: LoroDoc, mode) {
+      const bytes = real.call(this, mode)
+      return mode?.mode === 'snapshot' ? bytes.slice(0, bytes.length - 8) : bytes
+    })
+    try {
+      expect(await a.engine.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 0 })
+    } finally {
+      spy.mockRestore()
+    }
+    expect([...remote.files.keys()].filter((p) => p.startsWith('docs/'))).toEqual(before)
+    expect(notices).not.toHaveBeenCalled()
+    expect(await a.engine.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 1 })
+    const b = device(remote, 'B')
+    await b.engine.syncOnce()
+    expect(text(b.local, id)).toBe('base unpushed')
   })
 
   it('carries edits that were never pushed before the erase: the other device adopts the erased snapshot, and later edits flow both ways', async () => {

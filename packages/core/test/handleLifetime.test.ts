@@ -23,7 +23,7 @@ import { agentBoxes, agentPageMarkdown, placeBelow } from '../src/agentView'
 import { contentToJSON, writeContent } from '../src/content'
 import { repairFieldLinks } from '../src/fieldLinks'
 import { withHandles } from '../src/handles'
-import { importParts } from '../src/importParts'
+import { exportVerifiedSnapshot, importParts } from '../src/importParts'
 import { PageDoc } from '../src/page'
 import type { PMJSON } from '../src/plaintext'
 import { applyReplace, planReplace, rehearseReplace, replaceInPage, type PlannedEdit } from '../src/replace'
@@ -217,6 +217,7 @@ const FUNCTION_CASES: Record<string, Case<PageFx>> = {
     page.addBox({ x: 0, y: 0, width: 1, content: [para('\uFDDFHYPERLINK "https://example.com/a"docs')] })
     return () => expect(repairFieldLinks(page, 'sys:field-links')).toBe(true)
   }),
+  exportVerifiedSnapshot: of(({ page }) => () => exportVerifiedSnapshot(page.doc)),
   importParts: of(() => {
     const doc = new LoroDoc()
     return () => importParts(doc, SHALLOW_PAGE_PARTS)

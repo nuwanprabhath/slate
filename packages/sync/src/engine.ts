@@ -1,5 +1,5 @@
 import { decodeImportBlobMeta, LoroDoc, VersionVector, type Frontiers } from 'loro-crdt'
-import { importParts, isDocId, newId, PageDoc, withHandles, type BoxState, type PMJSON } from '@slate/core'
+import { exportVerifiedSnapshot, importParts, isDocId, newId, PageDoc, withHandles, type BoxState, type PMJSON } from '@slate/core'
 import { boxesChangedSince, boxesTouched, boxMarkdown } from './conflicts'
 import { chunkPath, parseRemotePath, snapshotPath } from './paths'
 import type { LocalStore, RemoteDrive, SyncReport, SyncStatus } from './types'
@@ -329,14 +329,17 @@ export class SyncEngine {
   /** Keeps the erased docs that wait for the next run, and says once which devices they wait for. */
   private async holdErased(held: Set<string>): Promise<void> {
     await this.local.setMeta(META.held, JSON.stringify([...held]))
-    const message = held.size > 0 ? erasedWaitsMessage(await this.readOlderDevices()) : ''
+    const older = held.size > 0 ? await this.readOlderDevices() : []
+    // A doc held for its own snapshot (`compact`) waits for no device, so there is none to name.
+    const message = older.length > 0 ? erasedWaitsMessage(older) : ''
     if (message === ((await this.local.getMeta(META.heldNotice)) ?? '')) return
     await this.local.setMeta(META.heldNotice, message)
     if (message !== '') await this.local.notify(message)
   }
 
   /**
-   * Returns the doc version it considered, encoded, or null for an erased doc that waits for older devices to update.
+   * Returns the doc version it considered, encoded, or null for an erased doc that waits: for older devices to
+   * update, or for a snapshot of it that opens.
    * Frees the doc and versions it loaded: Loro's heap never shrinks, so what waits for a collection is kept for good.
    */
   private async pushDoc(docId: string, counts: Counts): Promise<Uint8Array | null> {
@@ -361,7 +364,7 @@ export class SyncEngine {
       if ((await this.readOlderDevices()).length > 0) return null
       // The history was erased (GDPR-04) past what was pushed: no update from `pushed` can be made any more, so the
       // doc goes up whole, as the snapshot that replaces this device's files for it.
-      await this.compact(docId, doc, seq, await this.jsonMeta<string[]>(META.chunks(docId), []))
+      if (!(await this.compact(docId, doc, seq, await this.jsonMeta<string[]>(META.chunks(docId), [])))) return null
       await this.local.setBytesMeta(META.pushed(docId), version.encode())
       counts.pushed++
       return version.encode()
@@ -381,10 +384,13 @@ export class SyncEngine {
   /**
    * Replaces this device's chunks for a doc with one snapshot. The snapshot is uploaded before
    * anything is removed, so a reader always finds either the chunks or a file covering them.
+   * Returns false, with nothing uploaded or removed, when the snapshot would not open again.
    */
-  private async compact(docId: string, doc: LoroDoc, seq: number, chunks: string[]): Promise<void> {
+  private async compact(docId: string, doc: LoroDoc, seq: number, chunks: string[]): Promise<boolean> {
+    const snapshot = exportVerifiedSnapshot(doc)
+    if (snapshot === null) return false
     const path = snapshotPath(docId, this.deviceId, seq)
-    await this.transfer(() => this.remote.upload(path, doc.export({ mode: 'snapshot' }), this.signal))
+    await this.transfer(() => this.remote.upload(path, snapshot, this.signal))
     const previous = await this.local.getMeta(META.snapshot(docId))
     const stale = [...(await this.jsonMeta<string[]>(META.stale(docId), [])), ...chunks, ...(previous ? [previous] : [])]
     await this.local.setMeta(META.seq(docId), String(seq))
@@ -392,6 +398,7 @@ export class SyncEngine {
     await this.local.setMeta(META.chunks(docId), '[]')
     await this.local.setMeta(META.stale(docId), JSON.stringify(stale))
     await this.removeStale(docId)
+    return true
   }
 
   /** Removes files a snapshot superseded; what an interrupted sync left is retried next time. */
