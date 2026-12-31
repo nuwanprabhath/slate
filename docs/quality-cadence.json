@@ -7,8 +7,8 @@
         "days": 14
       },
       "last": {
-        "commit": "4412cd004cb0360778791fe4cdaf5b72ff4faf65",
-        "at": "2026-12-31T07:53:07.366Z"
+        "commit": "58d8e2953cce6032b3fce4826d559ba16b49266c",
+        "at": "2026-12-31T12:49:45.312Z"
       }
     },
     "correct": {
@@ -27,8 +27,8 @@
         "days": 30
       },
       "last": {
-        "commit": "5dd1c72cc73de11ee383c4706bfcb586d9d6b09d",
-        "at": "2026-12-23T12:56:23.812Z"
+        "commit": "58d8e2953cce6032b3fce4826d559ba16b49266c",
+        "at": "2026-12-31T12:49:45.353Z"
       }
     },
     "prune-tests": {
