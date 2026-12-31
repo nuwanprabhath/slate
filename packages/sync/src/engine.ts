@@ -439,8 +439,9 @@ export class SyncEngine {
   /** Keeps the erased docs that wait for the next run, and says once what they wait for. */
   private async holdErased(held: Set<string>): Promise<void> {
     await this.local.setMeta(META.held, JSON.stringify([...held]))
-    const older = held.size > 0 ? await this.readOlderDevices() : []
-    // A doc held for its own snapshot (`compact`) waits for no device, so there is none to name.
+    // A doc held because it did not load, or for its own snapshot (`compact`), waits for no device.
+    const erased = [...held].some((docId) => !this.unloadable.has(docId))
+    const older = erased ? await this.readOlderDevices() : []
     const kept = [...held].some((docId) => this.refusedCompaction.has(docId))
     const message = older.length > 0 ? erasedWaitsMessage(older) : kept ? ERASED_KEPT_HERE_MESSAGE : ''
     if (message === ((await this.local.getMeta(META.heldNotice)) ?? '')) return
@@ -579,15 +580,23 @@ export class SyncEngine {
     } catch (err) {
       noteLoroError(err)
       assertLoroSound()
-      this.incomparable.add(docId)
-      // Which boxes were edited here is unknown. The other devices' edits still merge. No conflict is listed, as there is no "theirs" to show, but
-      // when this device did edit the page, every box counts as edited here: one deleted elsewhere is put back.
+      if (!this.incomparable.has(docId)) {
+        this.incomparable.add(docId)
+        // Go on from what is stored, not from a doc whose comparison did not finish.
+        const fresh = rebuilt(state.parts)
+        release(state.doc)
+        state.doc = fresh
+      }
+      // Which boxes were edited here is unknown. The other devices' edits still merge. No conflict is listed, as there
+      // is no "theirs" to show, but when this device did edit the page, every box counts as edited here: one deleted
+      // elsewhere is put back.
       state.base = undefined
       state.localEdited = new Set()
       if (isPage(docId) && withHandles((h) => ahead(state.before, h.own(VersionVector.decode(baseBytes)))))
         try {
-          state.localEdited = new Set(new PageDoc(doc).listBoxes().map((box) => box.id))
-        } catch {
+          state.localEdited = new Set(new PageDoc(state.doc).listBoxes().map((box) => box.id))
+        } catch (err) {
+          noteLoroError(err)
           state.unreadable = true
         }
       await this.noteDamaged(docId)

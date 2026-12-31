@@ -315,6 +315,24 @@ describe('a handle scope', () => {
     expect(freed).toEqual(['other', 'kept'])
   })
 
+  it('throws what the function threw, also when a handle cannot be freed after it, and frees the others', () => {
+    const freed: string[] = []
+    const stuck = {
+      free(): void {
+        throw new Error('still borrowed')
+      },
+    }
+    expect(() =>
+      withHandles((h) => {
+        h.own(handle('first', freed))
+        h.own(stuck)
+        throw new Error('the cause')
+      }),
+    ).toThrow('the cause')
+    expect(freed).toEqual(['first'])
+    expect(() => withHandles((h) => h.own(stuck) && undefined)).toThrow('still borrowed')
+  })
+
   it('refuses an async function, and a scope used after it ended', async () => {
     const freed: string[] = []
     expect(() => withHandles((h) => Promise.resolve(h.own(handle('early', freed))))).toThrow('cannot be async')

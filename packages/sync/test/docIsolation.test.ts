@@ -48,8 +48,16 @@ afterEach(() => {
 describe('a doc that cannot be fully handled', () => {
   it('goes on merging when its last synced state cannot be rebuilt, says so once, and puts back a box edited here and deleted elsewhere', async () => {
     const { a, b, box, other } = await pair()
-    vi.spyOn(LoroDoc.prototype, 'forkAt').mockImplementation(() => {
+    // A doc whose comparison failed is not used again: importing into it would fail as well.
+    const broken = new Set<LoroDoc>()
+    vi.spyOn(LoroDoc.prototype, 'forkAt').mockImplementation(function (this: LoroDoc) {
+      broken.add(this)
       throw new Error('no fork')
+    })
+    const importOne = LoroDoc.prototype.import
+    vi.spyOn(LoroDoc.prototype, 'import').mockImplementation(function (this: LoroDoc, bytes) {
+      if (broken.has(this)) throw new Error('used after it broke')
+      return importOne.call(this, bytes)
     })
     for (const word of [' one', ' two']) {
       editPage(b.local, PAGE, (p) => appendText(p, box, word))
@@ -196,7 +204,10 @@ describe('a doc that cannot be fully handled', () => {
     editPage(a.local, PAGE, (p) => appendText(p, box, ' mine'))
     const rows = a.local.docs.get(PAGE)!
     a.local.docs.set(PAGE, [...rows, new Uint8Array([1, 2, 3])])
+    // A device too old for erased pages: this page does not wait for it, and no notice says so.
+    await remote.upload('devices/old.json', new TextEncoder().encode(JSON.stringify({ name: 'Old', appVersion: '0.7.0' })))
     expect(await a.engine.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 0 })
+    expect(a.local.notes).toEqual([DAMAGED_DOC_MESSAGE])
     a.local.docs.set(PAGE, rows)
     const restarted = new SyncEngine({ local: a.local, remote, deviceId: 'A', deviceName: 'A' })
     expect(await restarted.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 1 })
