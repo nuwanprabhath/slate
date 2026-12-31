@@ -6,10 +6,18 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-31
+
+A newer notes database engine and dependency updates (#35, #36).
+
 ### Changed
 
 - The notes database runs on SQLCipher 4.22.0 (SQLite 3.55.0) instead of 4.19.0. The file format is the same: notes written by
   either version open in the other, in the standard and FIPS profiles.
+- Dependencies, each at least a week old (Dependabot #36): Electron 45.8.2, loro-crdt 1.21.2, Tiptap 3.35.3, MSAL 7.2.5 and
+  TypeScript 7.1.2. Devices still on 0.10.1 sync with this version as before.
+- js-yaml 4.3.3, which the updater reads the release feed with.
+- For maintainers: release and merge approvals can ask for a second, post-quantum signature. It is not switched on yet.
 
 ## [0.10.1] - 2026-12-24
 
