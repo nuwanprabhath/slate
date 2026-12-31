@@ -31,6 +31,13 @@ const RUN_APPEARS_POLLS = 15
 
 const PACKAGES = [/\.dmg$/, /\.zip$/, /\.AppImage$/, /\.deb$/, /^latest-mac\.yml$/, /^latest-linux\.yml$/, /^slate-sbom\.cdx\.json$/, /^traceability-evidence\.json$/]
 
+/** The Mac stays awake until this process ends. This process must not wait for the helper in turn: neither would end. */
+export function keepAwake(command = '/usr/bin/caffeinate', args = ['-i', '-w', String(process.pid)]) {
+  const helper = spawn(command, args, { stdio: 'ignore' })
+  helper.on('error', () => {})
+  helper.unref()
+}
+
 /** The newest released heading of the changelog (`## [1.2.3] - 2026-01-31`), or null. */
 export function newestHeading(changelog) {
   const m = /^## \[(\d+\.\d+\.\d+)\](?: - (\d{4}-\d{2}-\d{2}))?/m.exec(changelog)
@@ -317,7 +324,7 @@ async function main(argv) {
   }
 
   // For as long as this runs, not only while this Mac builds.
-  if (process.platform === 'darwin') spawn('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {})
+  if (process.platform === 'darwin') keepAwake()
   log('Asking GitHub where main is')
   git('fetch', '--quiet', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main')
   const sha = git('rev-parse', 'HEAD')

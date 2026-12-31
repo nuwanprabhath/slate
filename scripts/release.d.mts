@@ -44,3 +44,4 @@ export function followMac(o: {
 }): Promise<string | null>
 export function confirmed(version: string, ask: () => Promise<string>): Promise<boolean>
 export function missingAssets(names: string[]): string[]
+export function keepAwake(command?: string, args?: string[]): void
