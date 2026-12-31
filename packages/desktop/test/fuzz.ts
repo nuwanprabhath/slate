@@ -28,6 +28,8 @@ export type CostLimits = {
   absoluteCeilingMs?: number
   calibrationRuns?: number
   calibrationWarmup?: number
+  /** Each hostile call counts as the fastest of this many: for calls so short that one pause would decide the mean. */
+  bestOf?: number
 }
 
 /**
@@ -37,7 +39,7 @@ export type CostLimits = {
  * JIT-inflated baseline would loosen every ratio.
  */
 export function relativeCost(benign: () => void, limits: CostLimits = {}): { time(fn: () => void): void; check(): void } {
-  const { meanOverBenign = 20, p99OverBenign = 150, meanCeilingMs = 5, absoluteCeilingMs = 500, calibrationRuns = 2000, calibrationWarmup = 20 } = limits
+  const { meanOverBenign = 20, p99OverBenign = 150, meanCeilingMs = 5, absoluteCeilingMs = 500, calibrationRuns = 2000, calibrationWarmup = 20, bestOf = 1 } = limits
   let total = 0
   let worst = 0
   const each: number[] = []
@@ -59,7 +61,7 @@ export function relativeCost(benign: () => void, limits: CostLimits = {}): { tim
   }
   return {
     time(fn) {
-      const ms = time(fn)
+      const ms = Math.min(...Array.from({ length: bestOf }, () => time(fn)))
       each.push(ms)
       total += ms
       worst = Math.max(worst, ms)

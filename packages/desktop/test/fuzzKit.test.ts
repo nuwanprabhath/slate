@@ -51,6 +51,22 @@ describe('T-F5A-01: seeds and run counts', () => {
     for (let i = 0; i < 500; i++) cost.time(() => void work())
     cost.check()
   })
+
+  it('relativeCost forgives one pause in a call that counts as the fastest of three, and fails a call that is always slow', () => {
+    const spin = (rounds: number) => {
+      let s = 0
+      for (let i = 0; i < rounds; i++) s += Math.sqrt(i)
+      return s
+    }
+    const limits = { p99OverBenign: Number.POSITIVE_INFINITY, bestOf: 3 }
+    const paused = relativeCost(() => void spin(2000), limits)
+    let calls = 0
+    for (let i = 0; i < 200; i++) paused.time(() => void spin(calls++ === 0 ? 40_000_000 : 2000))
+    paused.check()
+    const slow = relativeCost(() => void spin(2000), limits)
+    for (let i = 0; i < 200; i++) slow.time(() => void spin(200_000))
+    expect(() => slow.check()).toThrow('mean parse / benign parse')
+  })
 })
 
 describe('T-F5A-02: minimizeBytes', () => {
