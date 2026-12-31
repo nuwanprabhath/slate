@@ -1,0 +1,11 @@
+/* On the title's left edge (`.page-title`). */
+.recovered { padding: 6px 18px 40px; }
+.recovered-notice { box-sizing: border-box; max-width: 640px; margin: 4px 0 18px; font-size: 13px; line-height: 1.5; padding: 12px 14px; border: 1px solid var(--ink-line); border-left: 3px solid var(--warning); border-radius: 8px; background: var(--panel); }
+.recovered-notice h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.recovered-notice p { margin: 0 0 4px; }
+.recovered-loss { color: var(--muted); }
+.recovered-error { color: var(--danger); }
+.recovered-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.recovered-actions:empty { display: none; }
+/* As wide as on the page, but never wider than the window: these are read, not arranged. */
+.recovered-box { max-width: 100%; box-sizing: border-box; margin-bottom: 14px; user-select: text; }

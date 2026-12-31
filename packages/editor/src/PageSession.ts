@@ -88,7 +88,13 @@ export class PageSession {
     // run: the scan takes a handle per box, 5 ms on a 200-box page, and coming back finds nothing new.
     const checked = fieldLinksChecked.get(persistence) ?? new Set<string>()
     fieldLinksChecked.set(persistence, checked)
-    if (!checked.has(pageId)) repairFieldLinks(session.page, 'sys:field-links')
+    try {
+      if (!checked.has(pageId)) repairFieldLinks(session.page, 'sys:field-links')
+    } catch (err) {
+      // A box cannot be read, which the repair finds before it writes anything.
+      session.close()
+      throw err
+    }
     checked.add(pageId)
     return session
   }

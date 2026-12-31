@@ -203,23 +203,25 @@ function repairText(text: LoroText): boolean {
  */
 export function repairFieldLinks(page: PageDoc, origin: string): boolean {
   return withHandles((h: Handles) => {
-    let changed = false
+    // Every box is read before anything is written: a page that turns out unreadable halfway stays as it was.
+    const found: LoroText[] = []
     const visit = (node: LoroMap): void => {
       const children = h.own(node.get('children'))
       if (!(children instanceof LoroList)) return
       const code = h.own(node.get('nodeName')) === 'codeBlock'
       for (const child of h.own(children.toArray())) {
         if (child instanceof LoroMap) visit(child)
-        else if (child instanceof LoroText && !code && child.toString().includes('\uFDDF')) {
-          page.doc.configTextStyle({ link: { expand: 'none' } })
-          changed = repairText(child) || changed
-        }
+        else if (child instanceof LoroText && !code && child.toString().includes('\uFDDF')) found.push(child)
       }
     }
     for (const box of page.listBoxes()) {
       const root = h.own(page.contentMap(box.id))
       if (root) visit(root)
     }
+    if (found.length === 0) return false
+    page.doc.configTextStyle({ link: { expand: 'none' } })
+    let changed = false
+    for (const text of found) changed = repairText(text) || changed
     if (changed) page.doc.commit({ origin })
     return changed
   })

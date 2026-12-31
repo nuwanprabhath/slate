@@ -138,6 +138,11 @@ export class PageDoc {
     })
   }
 
+  /** Every box's id, read without its contents. */
+  boxIds(): string[] {
+    return withHandles((h) => this.boxes(h).keys().sort())
+  }
+
   listBoxes(): BoxState[] {
     return withHandles((h) => {
       const boxes = this.boxes(h)

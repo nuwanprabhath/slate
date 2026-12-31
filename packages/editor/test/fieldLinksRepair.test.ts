@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PageDoc, repairFieldLinks, type PMJSON } from '@slate/core'
 import { pageDocId, PageSession, type DocPersistence } from '../src/PageSession'
+import { allSavesIdle, saveStatus } from '../src/saveQueue'
 
 const FIELD = '\uFDDFHYPERLINK "https://example.com/a"'
 const link = (href: string) => [{ type: 'link', attrs: { href } }]
@@ -43,6 +44,43 @@ describe('opening a page imported with literal field codes', () => {
     await again.saves.idle(1000)
     expect(read(again)).toEqual(want)
     expect(updates.length).toBe(written)
+  })
+
+  it('changes nothing in a page of which a later box cannot be read', () => {
+    const page = PageDoc.fromUpdates([])
+    for (const y of [0, 200]) page.addBox({ x: 0, y, width: 300, content: [para(text(FIELD))] })
+    const before = page.doc.oplogVersion().toJSON()
+    const read = page.contentMap.bind(page)
+    let boxes = 0
+    page.contentMap = (id) => {
+      if (++boxes === 2) throw new Error('unreadable')
+      return read(id)
+    }
+    expect(() => repairFieldLinks(page, 'sys:field-links')).toThrow('unreadable')
+    page.doc.commit()
+    expect(page.doc.oplogVersion().toJSON()).toEqual(before)
+  })
+
+  it('writes nothing to a page of which another box cannot be read, and does not open it', async () => {
+    const { persistence, updates } = stored([para(text(FIELD))])
+    const page = PageDoc.fromUpdates(updates)
+    page.addBox({ x: 0, y: 200, width: 300, content: [para(text('second'))] })
+    updates.push(page.doc.export({ mode: 'snapshot' }))
+    const before = updates.length
+    const read = PageDoc.prototype.contentMap
+    let boxes = 0
+    vi.spyOn(PageDoc.prototype, 'contentMap').mockImplementation(function (this: PageDoc, id) {
+      if (++boxes === 2) throw new Error('unreadable')
+      return read.call(this, id)
+    })
+    try {
+      await expect(PageSession.open('p', persistence)).rejects.toThrow('unreadable')
+    } finally {
+      vi.restoreAllMocks()
+    }
+    await allSavesIdle()
+    expect(saveStatus.state()).toBe('saved')
+    expect(updates.length).toBe(before)
   })
 
   it('keeps the text of an unsafe one, unlinked', async () => {

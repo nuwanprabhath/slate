@@ -3,6 +3,7 @@ export const CH = {
   docsLoad: 'docs:load',
   docsAppend: 'docs:append',
   docsRemove: 'docs:remove',
+  docsRecover: 'docs:recover',
   blobsPut: 'blobs:put',
   blobsCopyImage: 'blobs:copy-image',
   blobsCopyRich: 'blobs:copy-rich',
