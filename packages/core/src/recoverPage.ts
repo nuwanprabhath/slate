@@ -24,10 +24,11 @@ export const WITHOUT_CHANGE = 'Without the change Slate could not read:'
 export const NOT_IN_LATEST = 'Not on the latest version of the page Slate could read:'
 
 /**
- * Failed reads allowed in all. Each costs some of Loro's memory for good and counts towards `loroIsWorn`, so whoever
- * goes on using Loro afterwards runs this where it has an instance of its own.
+ * Failed reads allowed to each of the three searches below, so that none leaves the next without. Each costs some of
+ * Loro's memory for good and counts towards `loroIsWorn`, so whoever goes on using Loro afterwards runs this where it
+ * has an instance of its own.
  */
-const MAX_FAILURES = 40
+const MAX_FAILURES = 30
 
 /** Far deeper than anyone nests a list, and well within what a window can draw. */
 const MAX_DEPTH = 200
@@ -54,8 +55,7 @@ type Boxes = Map<string, { box: BoxState; content: PMJSON | null }>
  */
 export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAILURES): RecoveredPage {
   let failures = 0
-  /** Finding the rows that load leaves some for reading them. */
-  let allowed = Math.ceil(maxFailures * 0.75)
+  let allowed = maxFailures
   let gaveUp = false
   /** `read` on a doc of its own, since a doc that failed inside Loro cannot be used again; undefined when it fails. */
   const withRows = <T>(rows: readonly Uint8Array[], read: (page: PageDoc) => T): T | undefined => {
@@ -122,7 +122,7 @@ export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAIL
   }
 
   const loaded = together(parts, (page) => page.boxIds())
-  allowed = maxFailures
+  allowed = failures + maxFailures
   const ids = loaded.found ?? []
   const latest: Boxes = new Map()
   const unreadable = new Set<string>()
@@ -138,6 +138,7 @@ export function recoverPage(parts: readonly Uint8Array[], maxFailures = MAX_FAIL
     })
     if (next < ids.length) unreadable.add(ids[next]!)
   }
+  allowed = failures + maxFailures
   const { kept, found: without = new Map() as Boxes } = unreadable.size === 0 ? { kept: loaded.kept } : together(loaded.kept, allBoxes)
 
   const out = new PageDoc()

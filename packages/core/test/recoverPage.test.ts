@@ -203,6 +203,20 @@ describe('recoverPage', () => {
     expect(texts(got.page)).toEqual(['one'])
   })
 
+  it('gives a change that broke many boxes up for the text before it, also when another row cannot be loaded', () => {
+    const { p, rows, add } = page()
+    const many = Array.from({ length: 38 }, (_, i) => add(`many ${i}`))
+    for (let i = 0; i < 5; i++) add(`good ${i}`)
+    const before = p.doc.oplogVersion()
+    const count = rows.length
+    for (const id of many) type(p, id, ' BROKEN')
+    rows.splice(count, rows.length, p.doc.export({ mode: 'update', from: before }))
+    brokenBoxes()
+    const got = texts(recoverPage([...rows, NOISE]).page)
+    for (const id of [...many.keys()].map((i) => `many ${i}`)) expect(got).toContain(id)
+    expect(got.filter((t) => t.startsWith('good'))).toHaveLength(5)
+  })
+
   it('gives no page when nothing can be read', () => {
     expect(recoverPage([NOISE])).toEqual({ damaged: true, page: null, unreadable: 0, leftOut: 1, twice: 0, gaveUp: false })
   })
