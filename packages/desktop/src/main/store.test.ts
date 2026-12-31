@@ -17,7 +17,7 @@ function tempDb(): string {
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })))
 
 describe('compact frees the doc it decodes (FX-34)', () => {
-  it('frees it after writing the snapshot, and when a gap leaves the rows in place', () => {
+  it('frees it and the doc that checks the snapshot, and frees it when a gap leaves the rows in place', () => {
     const store = new DocStore(tempDb(), { compact: false })
     const { doc, updates } = edits(3)
     doc.free()
@@ -26,9 +26,9 @@ describe('compact frees the doc it decodes (FX-34)', () => {
     const free = vi.spyOn(LoroDoc.prototype, 'free')
     try {
       store.compact('page:a')
-      expect(free).toHaveBeenCalledTimes(1)
-      store.compact('page:gap')
       expect(free).toHaveBeenCalledTimes(2)
+      store.compact('page:gap')
+      expect(free).toHaveBeenCalledTimes(3)
       expect(store.load('page:gap')).toHaveLength(1)
     } finally {
       free.mockRestore()
@@ -266,6 +266,58 @@ describe('DocStore', () => {
     const doc = new LoroDoc()
     doc.importBatch(store.load('page:gap'))
     expect(doc.getText('t').toString()).toBe('one two three four ')
+    store.close()
+  })
+
+  it('keeps every row when the snapshot that would replace them does not open, and tries that doc once a run', () => {
+    const file = tempDb()
+    const store = new DocStore(file)
+    for (const u of textEdits(['one ', 'two '])) store.append('page:bad', u)
+    const real = LoroDoc.prototype.export
+    const spy = vi.spyOn(LoroDoc.prototype, 'export').mockImplementation(function (this: LoroDoc, mode) {
+      const bytes = real.call(this, mode)
+      return mode?.mode === 'snapshot' ? bytes.slice(0, bytes.length - 8) : bytes
+    })
+    try {
+      for (let i = 0; i < 3; i++) store.compact('page:bad')
+      expect(spy).toHaveBeenCalledTimes(1)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(store.load('page:bad')).toHaveLength(2)
+    const doc = new LoroDoc()
+    doc.importBatch(store.load('page:bad'))
+    expect(doc.getText('t').toString()).toBe('one two ')
+    store.compact('page:bad')
+    expect(store.load('page:bad')).toHaveLength(2)
+    store.close()
+    // The next run of the app asks again, and folds the rows as usual once the snapshot opens.
+    const next = new DocStore(file)
+    next.compact('page:bad')
+    expect(next.load('page:bad')).toHaveLength(1)
+    next.close()
+  })
+
+  it('compacts a refused doc again once it was removed or replaced', () => {
+    const store = new DocStore(tempDb())
+    const [one, two] = textEdits(['one ', 'two '])
+    const whole = new LoroDoc()
+    whole.import(one!)
+    const snapshot = whole.export({ mode: 'snapshot' })
+    for (const reset of [() => store.remove('page:r'), () => store.replaceWithSnapshot('page:r', snapshot)]) {
+      store.append('page:r', one!)
+      const spy = vi.spyOn(LoroDoc.prototype, 'export').mockReturnValue(new Uint8Array(4))
+      try {
+        store.compact('page:r')
+      } finally {
+        spy.mockRestore()
+      }
+      reset()
+      store.append('page:r', one!)
+      store.append('page:r', two!)
+      store.compact('page:r')
+      expect(store.load('page:r')).toHaveLength(1)
+    }
     store.close()
   })
 

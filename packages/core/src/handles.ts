@@ -60,7 +60,15 @@ export function withHandles<T>(fn: (h: Handles) => T): T {
   } finally {
     open = false
     // Last read first, so a fork goes after the containers read from it.
-    for (const handle of [...owned].reverse()) if (!(returned && kept.has(handle))) handle.free()
+    for (const handle of [...owned].reverse()) {
+      if (returned && kept.has(handle)) continue
+      try {
+        handle.free()
+      } catch (err) {
+        // What `fn` threw is the cause, and is what the caller must see: a failed read leaves handles that cannot be freed.
+        if (returned) throw err
+      }
+    }
   }
 }
 

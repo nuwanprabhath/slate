@@ -6,10 +6,25 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-31
+
+A newer notes database engine and dependency updates (#35, #36).
+
 ### Changed
 
 - The notes database runs on SQLCipher 4.22.0 (SQLite 3.55.0) instead of 4.19.0. The file format is the same: notes written by
   either version open in the other, in the standard and FIPS profiles.
+- Dependencies, each at least a week old (Dependabot #35, #36), among them Electron 45.8.2, Tiptap 3.35.3, MSAL 7.2.5,
+  the MCP SDK 1.32.3 and TypeScript 7.1.2. loro-crdt stays at 1.20.0. Devices still on 0.10.1 sync with this version as before.
+- Before a page's stored edits are folded into one snapshot, on this device or in the sync folder, Slate now opens that
+  snapshot to check it, and keeps the edits if it cannot.
+- js-yaml 4.3.3, which the updater reads the release feed with.
+- For maintainers: release and merge approvals can ask for a second, post-quantum signature. It is not switched on yet.
+
+### Fixed
+
+- A page or notebook that Slate cannot fully read no longer holds up the sync of the others. It keeps what is stored, and a
+  notice says so once.
 
 ## [0.10.1] - 2026-12-24
 

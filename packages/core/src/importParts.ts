@@ -1,5 +1,6 @@
 import { decodeImportBlobMeta, LoroDoc, type ImportStatus } from 'loro-crdt'
 import { withHandles } from './handles'
+import { noteLoroError } from './loroFaults'
 
 function isShallowSnapshot(bytes: Uint8Array): boolean {
   try {
@@ -56,4 +57,31 @@ export function importParts(doc: LoroDoc, parts: readonly Uint8Array[]): ImportS
     trial.free()
   }
   return shallowFirst(doc, rest[at]!, parts.filter((_, i) => i !== at + 1))
+}
+
+/**
+ * The doc as a snapshot that may replace what it was loaded from, or null when a new document cannot open that
+ * snapshot, read it and reach the same version. Loro promises that it can, but whoever calls this deletes the
+ * only other copy next, so it is checked and not assumed: on null, keep the parts and do not ask again for that doc
+ * in this process. A read that fails inside Loro keeps some of its memory for good, so repeating it adds up.
+ */
+export function exportVerifiedSnapshot(doc: LoroDoc): Uint8Array | null {
+  const snapshot = doc.export({ mode: 'snapshot' })
+  const check = new LoroDoc()
+  try {
+    const { pending } = check.import(snapshot)
+    if (pending !== null && pending.size > 0) return null
+    // Loro decodes a snapshot's containers when they are first read, so an import alone proves little.
+    check.toJSON()
+    return withHandles((h) => h.own(check.oplogVersion()).compare(h.own(doc.oplogVersion()))) === 0 ? snapshot : null
+  } catch (err) {
+    noteLoroError(err)
+    return null
+  } finally {
+    try {
+      check.free()
+    } catch {
+      // A read that failed inside Loro leaves its doc borrowed, and freeing it throws. The answer is null all the same.
+    }
+  }
 }

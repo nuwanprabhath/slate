@@ -1,6 +1,6 @@
 import type { KeyHandle } from '@slate/native'
 import { openDatabase, type Database } from './db/openDatabase'
-import { importParts } from '@slate/core'
+import { exportVerifiedSnapshot, importParts, loroIsWorn } from '@slate/core'
 import { LoroDoc } from 'loro-crdt'
 import type { ImportRecord } from '@slate/importer'
 import type { ConflictRecord } from '@slate/sync'
@@ -117,6 +117,8 @@ export class DocStore {
   /** Per doc, the highest update id the last compaction folded into the snapshot (`loadSince`). */
   private readonly compactedThrough = new Map<string, number>()
   private readonly removals = new Map<string, number>()
+  /** Docs whose snapshot did not open: not compacted again by this store (see `exportVerifiedSnapshot`). */
+  private readonly refusedCompaction = new Set<string>()
   private readonly statements = new Map<string, Database.Statement>()
   /**
    * Per doc, how many update rows this connection believes it has: seeded by one count on the doc's
@@ -472,6 +474,7 @@ export class DocStore {
       this.prepare('INSERT INTO doc_heads (doc_id, local_seq) VALUES (?, ?) ON CONFLICT(doc_id) DO UPDATE SET local_seq = excluded.local_seq').run(docId, seq)
     })()
     this.removals.set(docId, (this.removals.get(docId) ?? 0) + 1)
+    this.refusedCompaction.delete(docId)
     this.rowCounts.set(docId, 0)
   }
 
@@ -508,6 +511,7 @@ export class DocStore {
   }
 
   compact(docId: string): void {
+    if (this.refusedCompaction.has(docId) || loroIsWorn()) return
     this.beforeCompact(docId)
     this.db.transaction(() => {
       const parts = this.load(docId)
@@ -515,16 +519,21 @@ export class DocStore {
       const { last } = this.prepare('SELECT MAX(id) AS last FROM updates WHERE doc_id = ?').get(docId) as { last: number | null }
       // Loro's heap is reclaimed only by free(); no container handle is read here, so it goes at once.
       const doc = new LoroDoc()
-      let snapshot: Uint8Array
+      let snapshot: Uint8Array | null
       try {
         const status = importParts(doc, parts)
         // A pending update depends on one that has not arrived (a gapped sync or an unfinished import).
         // The snapshot would not contain it, so deleting the rows would destroy that edit for good:
         // leave them and let the next append reschedule, by which time the gap may have been filled.
         if (status.pending !== null && status.pending.size > 0) return
-        snapshot = doc.export({ mode: 'snapshot' })
+        snapshot = exportVerifiedSnapshot(doc)
       } finally {
         doc.free()
+      }
+      // The rows are the only other copy: they go only for a snapshot that was seen to open.
+      if (snapshot === null) {
+        this.refusedCompaction.add(docId)
+        return
       }
       if (last !== null) this.compactedThrough.set(docId, last)
       // Only here: a compaction that bailed above left every row in place, so the count still holds.
@@ -540,6 +549,7 @@ export class DocStore {
     clearTimeout(this.compactTimers.get(docId))
     this.compactTimers.delete(docId)
     this.removals.set(docId, (this.removals.get(docId) ?? 0) + 1)
+    this.refusedCompaction.delete(docId)
     this.rowCounts.delete(docId)
     this.db.transaction(() => {
       this.prepare('DELETE FROM snapshots WHERE doc_id = ?').run(docId)

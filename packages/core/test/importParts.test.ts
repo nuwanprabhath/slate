@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { LoroDoc } from 'loro-crdt'
-import { importParts } from '../src/importParts'
+import { exportVerifiedSnapshot, importParts } from '../src/importParts'
 import { PageDoc } from '../src/page'
 import { NotebookDoc } from '../src/tree'
 
@@ -112,5 +112,49 @@ describe('importParts', () => {
     const { shallow, later } = erasedHistory()
     expect(textOf(PageDoc.fromUpdates([shallow, later]).doc)).toBe('Xworld')
     expect(textOf(NotebookDoc.fromUpdates([shallow, later]).doc)).toBe('Xworld')
+  })
+})
+
+describe('exportVerifiedSnapshot', () => {
+  it('returns a snapshot that holds the whole doc, also of an erased history', () => {
+    const { shallow, later, full } = erasedHistory()
+    for (const [parts, want] of [[full, 'Xworld'], [[shallow, later], 'Xworld']] as const) {
+      const doc = new LoroDoc()
+      importParts(doc, parts)
+      const again = new LoroDoc()
+      importParts(again, [exportVerifiedSnapshot(doc)!])
+      expect(textOf(again)).toBe(want)
+      expect(again.oplogVersion().compare(doc.oplogVersion())).toBe(0)
+    }
+  })
+
+  it('returns null for a snapshot that does not open, and for one that holds less than the doc', () => {
+    const doc = new LoroDoc()
+    importParts(doc, erasedHistory().full)
+    const good = doc.export({ mode: 'snapshot' })
+    const lesser = new LoroDoc().export({ mode: 'snapshot' })
+    for (const bytes of [good.slice(0, good.length - 8), lesser]) {
+      const spy = vi.spyOn(doc, 'export').mockReturnValue(bytes)
+      expect(exportVerifiedSnapshot(doc)).toBeNull()
+      spy.mockRestore()
+    }
+  })
+
+  it('returns null, and does not throw, when reading the snapshot fails and its doc cannot be freed either', () => {
+    const doc = new LoroDoc()
+    importParts(doc, erasedHistory().full)
+    const read = vi.spyOn(LoroDoc.prototype, 'toJSON').mockImplementation(() => {
+      throw new Error('unreachable')
+    })
+    const free = vi.spyOn(LoroDoc.prototype, 'free').mockImplementation(() => {
+      throw new Error('attempted to take ownership of Rust value while it was borrowed')
+    })
+    try {
+      expect(exportVerifiedSnapshot(doc)).toBeNull()
+      expect(free).toHaveBeenCalledTimes(1)
+    } finally {
+      read.mockRestore()
+      free.mockRestore()
+    }
   })
 })
