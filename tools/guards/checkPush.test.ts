@@ -128,6 +128,14 @@ describe('check-push against a real repository', () => {
     remote = pinning
     mergeAsLead('b.txt', 'x\n')
     expect(push()).toEqual({ ok: true, why: '' })
+    // A lost or rotated key: the new file committed by hand, and confirmed with the new keys (CLAUDE.md).
+    remote = git('rev-parse', 'main')
+    const next = (generateKeyPairSync as unknown as (t: string) => { publicKey: KeyObject; privateKey: KeyObject })('ml-dsa-87')
+    const replaced = commit(KEY_FILE, PUB + next.publicKey.export({ type: 'spki', format: 'pem' }).toString(), 'chore: replace the key')
+    expect(await confirmAsLead(remote, replaced)).toBe(false)
+    expect(await confirmAsLead(remote, replaced, (m) => signWithAll([lead.privateKey, next.privateKey], m) as string)).toBe(true)
+    expect(push()).toEqual({ ok: true, why: '' })
+    remote = replaced
     mergeAsLead('c.txt', 'x\n', signed)
     expect(push().why).toContain('neither merged nor signed')
   }, 60_000)
@@ -136,7 +144,7 @@ describe('check-push against a real repository', () => {
     merge('a.txt', { sign: true })
     writeFileSync(join(dir, KEY_FILE), `${PUB}${PUB}`)
     expect(push().ok).toBe(false)
-    expect(push().why).toMatch(/unlock-key\.pub|Node 24/)
+    expect(push().why).toMatch(/unlock-key\.pub|Node 24\.6/)
   }, 60_000)
 
   it('refuses when the remote main is not here, and a new remote main', () => {

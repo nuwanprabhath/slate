@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isGuardFile, unlockedFor } from '../../scripts/agents/review-gate.mjs'
+import { isGuardFile, leadKeyProblem, unlockedFor } from '../../scripts/agents/review-gate.mjs'
 
 export const UNLOCK_FILE = 'slate-guardrails-unlock'
 
@@ -168,6 +168,9 @@ function guardTarget({ root, cwd, mainCheckout }, path) {
  */
 export function decide({ tool, input, root, cwd, branch, unlockText, firstCommit, gitCommonDir, mainCheckout, home, publicKey = null }) {
   const open = unlockedFor(unlockText, { branch, worktree: root, firstCommit }, publicKey)
+  // A Node that cannot check the lead's signatures sees every branch as locked.
+  const keyProblem = leadKeyProblem(publicKey)
+  const why = keyProblem ? ` (no unlock can be checked here: ${keyProblem})` : ''
   const unlockPath = resolve(gitCommonDir, UNLOCK_FILE)
   const inMain = resolve(root) === resolve(mainCheckout)
   const ctx = { root, cwd, mainCheckout }
@@ -186,7 +189,7 @@ export function decide({ tool, input, root, cwd, branch, unlockText, firstCommit
 
   if (tool === 'Bash') {
     const command = String(input.command ?? '')
-    if (/slate-release|guardrails\.key|\bsecurity\s+(find-generic-password|find-internet-password|dump-keychain|export|delete-generic-password|add-generic-password|set-generic-password-partition-list)\b/.test(command)) {
+    if (/slate-release|guardrails(-pq)?\.key|\bsecurity\s+(find-generic-password|find-internet-password|dump-keychain|export|delete-generic-password|add-generic-password|set-generic-password-partition-list)\b/.test(command)) {
       return `Denied: the lead's guardrail key (Keychain item slate-guardrails, ~/.config/slate-release) is not for agents. ${HOW}`
     }
     // The command as the shell reads it: quotes and backslash escapes gone (`core.hook\sPath`, `'merge'-"wp"`).
@@ -249,7 +252,7 @@ export function decide({ tool, input, root, cwd, branch, unlockText, firstCommit
       const target = written ?? (hit && !readsOnly(tokens, root, here) ? hit : null)
       if (target && (!open || !target.own)) {
         const what = target.rel === '' || target.rel === '.' ? 'the whole tree (it holds guard files)' : `${target.rel} is a guard file or holds guard files (lint rules, guard tests, hooks, tsconfig, test config, CI), and it`
-        return `Denied: ${what} may be written by this command; this branch is not unlocked for guardrail work. Read it with cat/grep/git show, or ${HOW}`
+        return `Denied: ${what} may be written by this command; this branch is not unlocked for guardrail work${why}. Read it with cat/grep/git show, or ${HOW}`
       }
     }
     return null
@@ -264,7 +267,7 @@ export function decide({ tool, input, root, cwd, branch, unlockText, firstCommit
   if (isReview(path) && !inMain) return `Denied: review files are written by the reviewer agents and the lead in the main checkout, never from a work-package worktree. ${HOW}`
   const target = guardTarget(ctx, path)
   if (target && (!open || !target.own)) {
-    return `Denied: ${target.rel} is a guard file (lint rules, guard tests, hooks, tsconfig, test config, CI), and this branch is not unlocked for guardrail work. Use the path the failing check names instead. ${HOW}`
+    return `Denied: ${target.rel} is a guard file (lint rules, guard tests, hooks, tsconfig, test config, CI), and this branch is not unlocked for guardrail work${why}. Use the path the failing check names instead. ${HOW}`
   }
   return null
 }

@@ -128,8 +128,14 @@ person at the screen), handed to `security` on stdin. On Linux it is a passphras
 `tools/guards/unlock-key.pub`. guard-edits and merge-wp accept only lines that key signed.
 `--init --pq` makes a second, ML-DSA-87 key (account `lead-pq`, or `guardrails-pq.key`). Once its public key is the
 second block of `unlock-key.pub`, every unlock, confirmation, merge and Mac build approval needs both signatures:
-the Keychain asks twice, Node must be 24 or later, and lines signed with one key stop counting. Commits
+each signature opens two Keychain dialogs, `node` must be 24.6 or later (for the git hooks and Claude Code too), and lines
+signed with one key stop counting. Worktrees from before then need main merged in. Commits
 that change guard files carry a `Guardrail-Change: <why>` trailer.
+
+**Replacing a lead key** (after `--rotate`, or when one is lost). merge-wp cannot merge the new public key: what it signs
+must match the key file it replaces. The maintainer commits the changed `tools/guards/unlock-key.pub` on main by hand, with
+a `Guardrail-Change:` trailer, then runs `scripts/agents/merge-wp.sh --confirm-guard-changes origin/main..main`, which signs
+with the new keys. A lost ML-DSA key is replaced the same way (`--rotate --pq`).
 
 **Confirming what lands on main (batch).** The lead merges reviewed branches in the main checkout.
 Before any push or release the maintainer runs `scripts/agents/merge-wp.sh --confirm-guard-changes`,

@@ -1,13 +1,20 @@
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { createPrivateKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error -- plain JavaScript with no declaration file; the calls below pin its shape
 import { confirmations, CONFIRM_MESSAGE, leadKeyProblem, leadPublicKeys, MERGE_MESSAGE, mergeSignatureOk, mergeTrailer, nodeHasMlDsa, signedByLead, signWithAll, unlockedFor } from '../../scripts/agents/review-gate.mjs'
 // @ts-expect-error -- plain JavaScript with no declaration file
-import { initKey, signAsLead, signUnlockLine } from '../../scripts/agents/unlock.mjs'
+import { initKey, keychainAddCommand, signAsLead, signUnlockLine, storeFor } from '../../scripts/agents/unlock.mjs'
 // @ts-expect-error -- plain JavaScript with no declaration file
 import { approveBuilder } from '../../scripts/agents/sign-mac-build.mjs'
 // @ts-expect-error -- plain JavaScript with no declaration file
 import { macRecord, readRecord } from '../../scripts/ci/mac-half.mjs'
+// @ts-expect-error -- plain JavaScript with no declaration file
+import { decide } from '../../.claude/hooks/guard-edits.mjs'
 import { read } from './repo'
 
 type Pair = { publicKey: KeyObject; privateKey: KeyObject }
@@ -50,14 +57,27 @@ it('GitHub checks these with a Node that has ML-DSA', () => {
   expect(read('.github/workflows/mac-local.yml')).toMatch(/node-version: 24\n(?:.*\n)*.*mac-half\.mjs accept/)
 })
 
-// Only a Node before 24 lacks ML-DSA; GitHub's has it (the test above).
-describe.runIf(!mlDsa)('two keys on a Node without ML-DSA', () => {
-  it('verify nothing, and the message names the Node that would', () => {
+describe('two keys on a Node without ML-DSA', () => {
+  it('ML-DSA came with Node 24.6', () => {
+    const has = (v: string) => nodeHasMlDsa(v) as boolean
+    expect(['22.23.4', '24.0.0', '24.5.0'].some(has)).toBe(false)
+    expect(['24.6.0', '24.24.0', '25.0.0', '26.1.0'].every(has)).toBe(true)
+  })
+
+  it('no post-quantum key is made', async () => {
+    const stored: string[] = []
+    const deps = { platform: 'darwin', rotate: false, useFile: false, isTTY: true, exists: () => false, storeKeychain: (input: string) => void stored.push(input), type: 'ml-dsa-87', account: 'lead-pq' }
+    await expect(initKey({ ...deps, node: '24.5.0' })).rejects.toThrow(/needs Node 24\.6 or later; this is Node 24\.5\.0/)
+    expect(stored).toEqual([])
+  })
+
+  it('verify nothing, and every message names the Node that would', () => {
     // An ML-DSA-87 public key's DER; the bytes do not matter to a Node that cannot read them.
     const block = `-----BEGIN PUBLIC KEY-----\n${Buffer.concat([Buffer.from('30820a32300b060960864801650304031303820a2100', 'hex'), Buffer.alloc(2592, 1)]).toString('base64')}\n-----END PUBLIC KEY-----\n`
     const signature = signWithAll([old.privateKey], 'm') as string
     for (const s of [signature, `${signature}.${signature}`]) expect(signedByLead(pem(old) + block, 'm', s)).toBe(false)
-    expect(leadKeyProblem(pem(old) + block)).toMatch(/need Node 24/)
+    expect(() => leadPublicKeys(pem(old) + block, '22.23.4') as unknown).toThrow(/need Node 24\.6 or later; this is Node 22\.23\.4/)
+    expect(leadKeyProblem(pem(old) + block, '24.5.0')).toMatch(/need Node 24\.6/)
   })
 })
 
@@ -127,13 +147,21 @@ describe.runIf(mlDsa)('two keys: every approval needs both', () => {
     })
   })
 
+  it('takes a signature in one spelling only', () => {
+    expect(signedByLead(both, 'm', good('m'))).toBe(true)
+    for (const more of ['x', '=', ' ', '\n']) expect(signedByLead(both, 'm', good('m') + more), JSON.stringify(more)).toBe(false)
+  })
+
   it('--init --pq stores a key that signs from the Keychain command, whose line `security` can read', async () => {
     const stored: string[] = []
     const deps = { platform: 'darwin', rotate: false, useFile: false, isTTY: true, exists: () => false, storeKeychain: (input: string) => void stored.push(input), writeFile: () => {}, askPassphrase: () => Promise.resolve('') }
     const pub = (await initKey({ ...deps, type: 'ml-dsa-87', account: 'lead-pq' })) as string
     expect(stored[0]).toMatch(/ -a lead-pq -T "" /)
-    expect(stored[0]!.length).toBeLessThan(1000)
     const b64 = / -w (\S+)\n$/.exec(stored[0]!)![1]!
+    // The seed alone, whatever this Node's own export holds.
+    const der = Buffer.from(Buffer.from(b64, 'base64').toString().replace(/-----[^-]+-----|\s/g, ''), 'base64')
+    expect(der).toHaveLength(54)
+    expect(createPrivateKey(Buffer.from(b64, 'base64').toString()).asymmetricKeyType).toBe('ml-dsa-87')
     const oldB64 = Buffer.from(old.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64')
     const asked: string[] = []
     const depsFor = (_: string[], { account }: { account: string }) => ({ platform: 'darwin', useFile: false, account, keychainRead: () => (asked.push(account), account === 'lead' ? oldB64 : b64) })
@@ -145,4 +173,49 @@ describe.runIf(mlDsa)('two keys: every approval needs both', () => {
     expect(signedByLead(pem(old), 'm', await signAsLead('m', [], { publicKeys: pem(old), depsFor }))).toBe(true)
     expect(asked).toEqual(['lead'])
   })
+})
+
+describe('the tools around the keys', () => {
+  it('--pq chooses the second key and its own place; without it, the first', () => {
+    expect(storeFor(['--init'])).toMatchObject({ type: 'ed25519', account: 'lead' })
+    expect(storeFor(['--rotate', '--pq'])).toMatchObject({ type: 'ml-dsa-87', account: 'lead-pq' })
+    expect((storeFor(['--pq']) as { file: string }).file).not.toBe((storeFor([]) as { file: string }).file)
+  })
+
+  it('a key too long for the Keychain command is refused, never cut', () => {
+    expect(() => keychainAddCommand('x'.repeat(4000), { rotate: false }) as unknown).toThrow(/nothing was stored/)
+  })
+
+  it('a Mac build is approved with as many keys as are pinned', () => {
+    expect(read('scripts/agents/sign-mac-build.mjs')).toContain('approveBuilder({ repository, commit, version, keys: pinnedKeys() }, signLeadApart)')
+  })
+
+  it('merge-wp, the push check and guard-edits say why no signature can be checked', () => {
+    expect(read('scripts/agents/merge-wp.mjs')).toMatch(/const keyProblem = leadKeyProblem\(publicKey\)\n {2}if \(keyProblem\) fail\(keyProblem\)/)
+    const at = { root: '/repo', cwd: '/repo', branch: 'b', unlockText: '', firstCommit: 'f'.repeat(40), gitCommonDir: '/repo/.git', mainCheckout: '/repo', home: '/home/me' }
+    const edit = (publicKey: string) => decide({ ...at, tool: 'Edit', input: { file_path: '/repo/eslint.config.mjs' }, publicKey }) as string
+    expect(edit(`${pem(old)}${pem(old)}`)).toMatch(/no unlock can be checked here: /)
+    expect(edit(pem(old))).not.toMatch(/no unlock can be checked/)
+  })
+
+  it('a worktree signs for the main checkout\'s key file, which is the one that is checked', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'slate-pinned-'))
+    try {
+      const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+      const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@example.invalid', ...args], { cwd, env, stdio: 'ignore' })
+      const [main, tree] = [join(dir, 'main'), join(dir, 'tree')]
+      mkdirSync(join(main, 'tools/guards'), { recursive: true })
+      for (const d of ['scripts/agents', 'tools/eslint-rules']) cpSync(join(process.cwd(), d), join(main, d), { recursive: true })
+      writeFileSync(join(main, 'tools/guards/unlock-key.pub'), 'the main one')
+      git(main, 'init', '-q')
+      git(main, 'add', '.')
+      git(main, 'commit', '-q', '-m', 'chore: x')
+      git(main, 'worktree', 'add', '-q', tree)
+      writeFileSync(join(tree, 'tools/guards/unlock-key.pub'), 'another')
+      const script = `import { pinned } from ${JSON.stringify(pathToFileURL(join(tree, 'scripts/agents/unlock.mjs')).href)}; process.stdout.write(pinned())`
+      expect(execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: tree, env, encoding: 'utf8' })).toBe('the main one')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 60_000)
 })

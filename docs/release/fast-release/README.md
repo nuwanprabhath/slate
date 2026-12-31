@@ -125,7 +125,7 @@ that comes at any other time. In a process that ends at once, the lead key signs
 Mac is first, that key signs the SHA-256 of every file, taken before any test ran, and is gone. The files travel in a draft release, which is never
 published. `mac-local.yml` takes them in only if the signature and every hash match; it installs nothing.
 
-Once `tools/guards/unlock-key.pub` holds the lead's ML-DSA-87 key too, the Keychain asks twice at the start, once for each key,
+Once `tools/guards/unlock-key.pub` holds the lead's ML-DSA-87 key too, the Keychain shows two dialogs at the start, one for each key,
 and the approval, the keys made for the release and the signature over the files all come in pairs. Both of each must verify.
 
 | Threat | Control |

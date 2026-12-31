@@ -157,14 +157,17 @@ export const guardDiffHash = (diff) => createHash('sha256').update(diff, 'utf8')
 export const LEAD_KEY_TYPES = ['ed25519', 'ml-dsa-87']
 const PEM_BLOCK = /-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----/g
 
-/** Whether this Node signs and verifies with every key (ML-DSA needs Node 24). */
-export const nodeHasMlDsa = () => Number(process.versions.node.split('.')[0]) >= 24
+/** Whether a Node, this one by default, signs and verifies with every key: ML-DSA came with 24.6. */
+export function nodeHasMlDsa(node = process.versions.node) {
+  const [major, minor] = node.split('.').map(Number)
+  return major > 24 || (major === 24 && minor >= 6)
+}
 
 /** The public keys in `pem`. Throws unless they are the lead's key types in order: anything else verifies nothing. */
-export function leadPublicKeys(pem) {
+export function leadPublicKeys(pem, node = process.versions.node) {
   const blocks = pem.match(PEM_BLOCK) ?? []
   if (blocks.length === 0 || blocks.length > LEAD_KEY_TYPES.length || pem.replace(PEM_BLOCK, '').trim() !== '') throw new Error('unlock-key.pub does not hold the lead key, or the lead key and its post-quantum key')
-  if (blocks.length > 1 && !nodeHasMlDsa()) throw new Error(`the lead's signatures need Node 24 or later; this is Node ${process.versions.node}`)
+  if (blocks.length > 1 && !nodeHasMlDsa(node)) throw new Error(`the lead's signatures need Node 24.6 or later; this is Node ${node}`)
   return blocks.map((block, i) => {
     const key = createPublicKey(block)
     if (key.asymmetricKeyType !== LEAD_KEY_TYPES[i]) throw new Error(`key ${String(i + 1)} in unlock-key.pub is not ${LEAD_KEY_TYPES[i]}`)
@@ -173,9 +176,9 @@ export function leadPublicKeys(pem) {
 }
 
 /** Why nothing the lead signed can be checked here, or null. Without a file nothing verifies either way. */
-export function leadKeyProblem(publicKeyPem) {
+export function leadKeyProblem(publicKeyPem, node = process.versions.node) {
   try {
-    if (publicKeyPem) leadPublicKeys(publicKeyPem)
+    if (publicKeyPem) leadPublicKeys(publicKeyPem, node)
     return null
   } catch (error) {
     return error.message
@@ -189,7 +192,11 @@ export const signWithAll = (keys, message) => keys.map((key) => sign(null, Buffe
 export function signedByAll(keys, message, signature) {
   try {
     const parts = signature.split('.')
-    return keys.length > 0 && parts.length === keys.length && keys.every((key, i) => verify(null, Buffer.from(message, 'utf8'), key, Buffer.from(parts[i], 'base64')))
+    return keys.length > 0 && parts.length === keys.length && keys.every((key, i) => {
+      const bytes = Buffer.from(parts[i], 'base64')
+      // Node's decoder skips what is not base64.
+      return bytes.toString('base64') === parts[i] && verify(null, Buffer.from(message, 'utf8'), key, bytes)
+    })
   } catch {
     return false // A malformed key or signature signs nothing.
   }

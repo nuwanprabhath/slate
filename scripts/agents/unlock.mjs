@@ -3,7 +3,7 @@
 // agents). An unlock line is `<branch> <token> <signature>`: the token is the branch's absolute
 // worktree path or its first commit since main, and the signature is over UNLOCK_MESSAGE(branch, token)
 // with the lead's private keys: Ed25519, and ML-DSA-87 once tools/guards/unlock-key.pub holds its public
-// key too (then every signature needs both, and Node 24). They live OUTSIDE the repository:
+// key too (then every signature needs both, and Node 24.6). They live OUTSIDE the repository:
 //
 // - macOS: only the login Keychain, item `slate-guardrails` / accounts `lead` and `lead-pq`, created with an empty
 //   trusted-application list (`-T ""`), so every read asks the person at the screen. There is no file
@@ -33,9 +33,14 @@ export const KEYCHAIN_ACCOUNT = 'lead'
 export const KEY_FILE = join(homedir(), '.config', 'slate-release', 'guardrails.key')
 /** Where each of LEAD_KEY_TYPES is kept: its Keychain account, and its file outside macOS. */
 const STORES = [{ account: KEYCHAIN_ACCOUNT, file: KEY_FILE }, { account: 'lead-pq', file: join(homedir(), '.config', 'slate-release', 'guardrails-pq.key') }]
-const PUBLIC_KEY = fileURLToPath(new URL('../../tools/guards/unlock-key.pub', import.meta.url))
-const pinned = () => readFileSync(PUBLIC_KEY, 'utf8')
-/** How many keys a signature needs now: as many as unlock-key.pub in this checkout holds. */
+/** Which key --init and --rotate make. */
+export const storeFor = (args) => (args.includes('--pq') ? { ...STORES[1], type: LEAD_KEY_TYPES[1] } : { ...STORES[0], type: LEAD_KEY_TYPES[0] })
+/** The key file every signature is checked against: the main checkout's, also when this runs from a worktree. */
+export function pinned(here = dirname(fileURLToPath(import.meta.url))) {
+  const commonDir = resolve(here, execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: here, encoding: 'utf8' }).trim())
+  return readFileSync(join(dirname(commonDir), 'tools/guards/unlock-key.pub'), 'utf8')
+}
+/** How many keys a signature needs now. */
 export const pinnedKeys = () => leadPublicKeys(pinned()).length
 
 const checkUnlock = (branch, token) => {
@@ -83,19 +88,25 @@ export async function loadSigningKey({ platform, useFile, isTTY, keychainRead, r
   return createPrivateKey({ key: pem, format: 'pem', passphrase: await askPassphrase(`Passphrase for the lead key (${file}): `) })
 }
 
+/** The DER of a PKCS#8 ML-DSA-87 key up to its 32-byte seed (RFC 9881's seed-only form). */
+const SEED_ONLY = Buffer.from('3034020100300b060960864801650304031304228020', 'hex')
+const pemOf = (key, protection = {}) => key.export({ type: 'pkcs8', format: 'pem', ...protection }).toString()
+/** The key as PKCS#8 with the seed alone: some Nodes' own export adds the expanded key, too long for the Keychain command. */
+const seedOnlyPem = (key) => `-----BEGIN PRIVATE KEY-----\n${Buffer.concat([SEED_ONLY, Buffer.from(key.export({ format: 'jwk' }).priv, 'base64url')]).toString('base64')}\n-----END PRIVATE KEY-----\n`
+
 /** Makes the key pair and stores the private half; returns the public key PEM. Refuses to replace one unless rotating. */
-export async function initKey({ platform, rotate, useFile, isTTY, exists, storeKeychain, writeFile, askPassphrase, type = LEAD_KEY_TYPES[0], account = KEYCHAIN_ACCOUNT }) {
-  if (type !== LEAD_KEY_TYPES[0] && !nodeHasMlDsa()) throw new Error(`the post-quantum key needs Node 24 or later; this is Node ${process.versions.node}`)
+export async function initKey({ platform, rotate, useFile, isTTY, exists, storeKeychain, writeFile, askPassphrase, type = LEAD_KEY_TYPES[0], account = KEYCHAIN_ACCOUNT, node = process.versions.node }) {
+  if (type !== LEAD_KEY_TYPES[0] && !nodeHasMlDsa(node)) throw new Error(`the post-quantum key needs Node 24.6 or later; this is Node ${node}`)
   if (exists() && !rotate) throw new Error('a lead key already exists; --rotate replaces it (and every unlock line and confirmation it signed stops counting)')
   if (platform !== 'darwin' && (!useFile || !isTTY)) throw new Error('outside macOS, --init needs --file and an interactive terminal for the passphrase')
   if (platform === 'darwin' && useFile) throw new Error('on macOS the lead key lives only in the Keychain; --file is for Linux')
   const { publicKey, privateKey } = generateKeyPairSync(type)
   if (platform === 'darwin') {
-    storeKeychain(keychainAddCommand(Buffer.from(privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64'), { rotate, account }).input)
+    storeKeychain(keychainAddCommand(Buffer.from(type === LEAD_KEY_TYPES[0] ? pemOf(privateKey) : seedOnlyPem(privateKey)).toString('base64'), { rotate, account }).input)
   } else {
     const passphrase = await askPassphrase('New passphrase for the lead key: ')
     if (passphrase.length < 12 || passphrase !== (await askPassphrase('Again: '))) throw new Error('the passphrases differ or are shorter than 12 characters')
-    writeFile(privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase }).toString())
+    writeFile(pemOf(privateKey, { cipher: 'aes-256-cbc', passphrase }))
   }
   return publicKey.export({ type: 'spki', format: 'pem' }).toString()
 }
@@ -167,7 +178,7 @@ export async function signAsLead(message, args = [], { publicKeys = pinned(), de
   const keys = []
   for (const store of STORES.slice(0, leadPublicKeys(publicKeys).length)) keys.push(await loadSigningKey(depsFor(args, store)))
   const signature = signWithAll(keys, message)
-  if (!signedByLead(publicKeys, message, signature)) throw new Error('the stored keys are not the ones in tools/guards/unlock-key.pub')
+  if (!signedByLead(publicKeys, message, signature)) throw new Error('the stored keys are not the ones in tools/guards/unlock-key.pub, so nothing was signed. After --init or --rotate, see "Replacing a lead key" in CLAUDE.md')
   return signature
 }
 
@@ -184,12 +195,13 @@ async function main() {
   refuseDebugger()
   const args = process.argv.slice(2)
   if (args[0] === '--init' || args[0] === '--rotate') {
-    const which = args.includes('--pq') ? 1 : 0
-    const { account, file } = STORES[which]
-    const pub = await initKey({ ...systemDeps(args, STORES[which]), rotate: args[0] === '--rotate', type: LEAD_KEY_TYPES[which] })
+    const store = storeFor(args)
+    const { account, file, type } = store
+    const second = type !== LEAD_KEY_TYPES[0]
+    const pub = await initKey({ ...systemDeps(args, store), rotate: args[0] === '--rotate', type })
     process.stdout.write(`${process.platform === 'darwin' ? `Private key stored in the login Keychain (${KEYCHAIN_SERVICE} / ${account}); every read asks you.` : `Private key written to ${file} (mode 600, passphrase-protected).`}\n`)
-    const where = which === 1 ? 'as the second block of tools/guards/unlock-key.pub, after the Ed25519 key' : 'as tools/guards/unlock-key.pub (its first block, when it holds two)'
-    const old = args[0] === '--rotate' || which === 1 ? ': earlier unlock lines and confirmations stop counting' : ''
+    const where = second ? 'as the second block of tools/guards/unlock-key.pub, after the Ed25519 key' : 'as tools/guards/unlock-key.pub (its first block, when it holds two)'
+    const old = args[0] === '--rotate' || second ? ': earlier unlock lines and confirmations stop counting' : ''
     process.stdout.write(`Commit this public key by hand ${where}${old}.\n\n${pub}`)
     return
   }
