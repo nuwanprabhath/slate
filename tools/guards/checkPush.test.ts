@@ -1,11 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { generateKeyPairSync, sign } from 'node:crypto'
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 // @ts-expect-error -- plain JavaScript with no declaration file; the calls below pin its shape
-import { CONFIRMATIONS_FILE, guardDiffWith, MERGE_MESSAGE, mergeTrailer } from '../../scripts/agents/review-gate.mjs'
+import { CONFIRMATIONS_FILE, guardDiffWith, leadPublicKeys, MERGE_MESSAGE, mergeTrailer, nodeHasMlDsa, signWithAll } from '../../scripts/agents/review-gate.mjs'
 // @ts-expect-error -- plain JavaScript with no declaration file
 import { confirmGuardChanges } from '../../scripts/agents/merge-wp.mjs'
 
@@ -13,6 +13,7 @@ import { confirmGuardChanges } from '../../scripts/agents/merge-wp.mjs'
 const lead = generateKeyPairSync('ed25519')
 const PUB = lead.publicKey.export({ type: 'spki', format: 'pem' }).toString()
 const signed = (message: string) => sign(null, Buffer.from(message, 'utf8'), lead.privateKey).toString('base64')
+const KEY_FILE = 'tools/guards/unlock-key.pub'
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
@@ -93,6 +94,57 @@ describe('check-push against a real repository', () => {
     mkdirSync(join(dir, '.git/info'), { recursive: true })
     writeFileSync(join(dir, '.git/info/grafts'), `${top} ${good} ${git('rev-parse', `${top}^2`)}\n`)
     expect(push(top).why).toContain(bad.slice(0, 12))
+  }, 60_000)
+
+  // Making an ML-DSA key needs Node 24, which GitHub runs these with (leadSignatures.test.ts).
+  it.runIf(nodeHasMlDsa())('the merge that pins the post-quantum key is signed with both keys, and nothing after it passes with one', async () => {
+    const pq = (generateKeyPairSync as unknown as (t: string) => { publicKey: KeyObject; privateKey: KeyObject })('ml-dsa-87')
+    // As signWithLeadKey does: with as many keys as the checkout's file holds at that moment.
+    const pinnedNow = () => readFileSync(join(dir, KEY_FILE), 'utf8')
+    const asLead = (message: string) => signWithAll([lead.privateKey, pq.privateKey].slice(0, (leadPublicKeys(pinnedNow()) as unknown[]).length), message) as string
+    const mergeAsLead = (file: string, text: string, by = asLead) => {
+      const base = git('rev-parse', 'main')
+      git('switch', '-q', '-c', `work-${file.replace(/\W/g, '-')}`)
+      const head = commit(file, text)
+      git('switch', '-q', 'main')
+      git('merge', '-q', '--no-ff', '--no-commit', head)
+      git('commit', '-q', '-m', 'Merge work', '--trailer', mergeTrailer(by(MERGE_MESSAGE(base, head, git('write-tree')) as string)) as string)
+      return git('rev-parse', 'HEAD')
+    }
+    const confirmAsLead = async (from: string, to: string, by = asLead) => {
+      const diff = guardDiffWith((...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env })) as (from: string, to: string) => string
+      const r = (await confirmGuardChanges({ subject: `${from}..${to}`, head: to, diff: diff(from, to), sign: (m: string) => Promise.resolve(by(m)), publicKey: pinnedNow() })) as { ok: boolean; line: string }
+      if (r.ok) appendFileSync(join(dir, '.git', CONFIRMATIONS_FILE as string), `${r.line}\n`)
+      return r.ok
+    }
+    mergeAsLead('a.txt', 'x\n')
+    expect(push()).toEqual({ ok: true, why: '' })
+    const pinning = mergeAsLead(KEY_FILE, PUB + pq.publicKey.export({ type: 'spki', format: 'pem' }).toString())
+    expect(await confirmAsLead(remote, pinning, signed)).toBe(false)
+    expect(push().why).toContain('guard-file changes')
+    // Covers the earlier merge too, which carries one signature.
+    expect(await confirmAsLead(remote, pinning)).toBe(true)
+    expect(push()).toEqual({ ok: true, why: '' })
+    remote = pinning
+    mergeAsLead('b.txt', 'x\n')
+    expect(push()).toEqual({ ok: true, why: '' })
+    // A lost or rotated key: the new file committed by hand, and confirmed with the new keys (CLAUDE.md).
+    remote = git('rev-parse', 'main')
+    const next = (generateKeyPairSync as unknown as (t: string) => { publicKey: KeyObject; privateKey: KeyObject })('ml-dsa-87')
+    const replaced = commit(KEY_FILE, PUB + next.publicKey.export({ type: 'spki', format: 'pem' }).toString(), 'chore: replace the key')
+    expect(await confirmAsLead(remote, replaced)).toBe(false)
+    expect(await confirmAsLead(remote, replaced, (m) => signWithAll([lead.privateKey, next.privateKey], m) as string)).toBe(true)
+    expect(push()).toEqual({ ok: true, why: '' })
+    remote = replaced
+    mergeAsLead('c.txt', 'x\n', signed)
+    expect(push().why).toContain('neither merged nor signed')
+  }, 60_000)
+
+  it('refuses every push when the key file holds something else, and says why', () => {
+    merge('a.txt', { sign: true })
+    writeFileSync(join(dir, KEY_FILE), `${PUB}${PUB}`)
+    expect(push().ok).toBe(false)
+    expect(push().why).toMatch(/unlock-key\.pub|Node 24\.6/)
   }, 60_000)
 
   it('refuses when the remote main is not here, and a new remote main', () => {

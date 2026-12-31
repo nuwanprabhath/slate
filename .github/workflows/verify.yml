@@ -29,7 +29,8 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          # The guard tests sign and verify with ML-DSA.
+          node-version: 24
           cache: npm
       # Also installs tools/lint (postinstall).
       - run: npm ci
