@@ -128,7 +128,7 @@ describe('SQLCipher in slate_native.node', () => {
     expect(db.pragma('cipher_provider_version', { simple: true })).toBe(native.status().libcrypto)
     expect(db.pragma('cipher_fips_status', { simple: true })).toBe('0')
     expect(db.pragma('temp_store', { simple: true })).toBe(0)
-    expect(String(db.pragma('cipher_version', { simple: true }))).toMatch(/^4\.19\.0 community$/)
+    expect(String(db.pragma('cipher_version', { simple: true }))).toMatch(/^4\.22\.0 community$/)
     db.close()
   })
 

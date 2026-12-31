@@ -42,7 +42,7 @@ All run inside the module. JavaScript holds `KeyHandle`s (small integers) and ne
 | PBKDF2-HMAC-SHA-512 (SP 800-132 option 2), at least 600 000 iterations | password to password KEK | `fips-140-3` |
 | AES-256-CTR with an HMAC-derived counter block (SIV-style) | deterministic remote names | both (new vaults); L-2 open |
 | DRBG (SP 800-90A, `RAND_priv_bytes_ex`) | every key, salt, nonce and IV | both |
-| SQLCipher 4.19 page encryption (AES-256-CBC with HMAC-SHA-512), keyed from a handle | local database | both; L-5 open |
+| SQLCipher 4.22 page encryption (AES-256-CBC with HMAC-SHA-512), keyed from a handle | local database | both; L-5 open |
 
 Services that are not approved (Argon2id, RFC 5869 HKDF, AES-ECB for suite-1 names, `SLE1`) exist only for vaults in the
 `standard` profile and for reading old vaults. A `fips-140-3` vault never reaches them: unlock latches the module

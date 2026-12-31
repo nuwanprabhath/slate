@@ -10,7 +10,8 @@
   "variables": {
     # better-sqlite3's deps/defines.gypi (13.0.3), plus what SQLCipher's README requires and
     # SQLITE_OMIT_LOAD_EXTENSION: nothing may load native code into the module boundary.
-    # SQLCIPHER_OMIT_LOG: no codec logging (review M2: its TRACE level corrupts memory in 4.19.0).
+    # SQLCIPHER_OMIT_LOG: no codec logging (review M2: its TRACE level corrupted memory in 4.19.0).
+    # Upstream asks for both EXTRA_INIT and EXTRA_INIT_MUTEXED: set-up then finishes before a second connection can start.
     "sqlite_defines": [
       "HAVE_INT16_T=1", "HAVE_INT32_T=1", "HAVE_INT8_T=1", "HAVE_STDINT_H=1", "HAVE_UINT16_T=1",
       "HAVE_UINT32_T=1", "HAVE_UINT8_T=1", "HAVE_USLEEP=1",
@@ -24,7 +25,8 @@
       "SQLITE_OMIT_TCL_VARIABLE", "SQLITE_SOUNDEX", "SQLITE_THREADSAFE=2", "SQLITE_TRACE_SIZE_LIMIT=32",
       "SQLITE_USER_AUTHENTICATION=0", "SQLITE_USE_URI=0",
       "SQLITE_HAS_CODEC", "SQLCIPHER_CRYPTO_OPENSSL", "SQLITE_TEMP_STORE=3",
-      "SQLITE_EXTRA_INIT=sqlcipher_extra_init", "SQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown",
+      "SQLITE_EXTRA_INIT=sqlcipher_extra_init", "SQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init",
+      "SQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown",
       "SQLITE_OMIT_LOAD_EXTENSION", "SQLCIPHER_OMIT_LOG"
     ]
   },

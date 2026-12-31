@@ -8,7 +8,9 @@ import { dbModule, provideDbModule } from './dbModule'
 import { testHasProvider, testKey } from './testModule'
 import { importKey } from '../../../test/vaultKeys'
 import { DocStore } from '../store'
+import { copyAndRekey } from './migrateToEncrypted'
 import manifest from './fixtures/sqlcipher4-legacy.json'
+import manifest419 from './fixtures/sqlcipher-4.19.json'
 
 const MARKER = 'ZEBRA-MARKER-7f3a'
 
@@ -107,6 +109,32 @@ describe('SQLCipher on the module boundary (audit C3)', () => {
     copyFileSync(join(__dirname, 'fixtures', 'sqlcipher4-legacy.db'), file)
     expect(() => openDatabase(file, testKey(), { wal: false })).toThrow(WrongKey)
     expect(() => openDatabase(file, null, { wal: false })).toThrow(WrongKey)
+  })
+
+  it('T-DB-01: a database SQLCipher 4.19 left with an unfinished log opens, takes writes and changes key', () => {
+    const file = tempFile()
+    for (const end of ['', '-wal']) copyFileSync(join(__dirname, 'fixtures', `sqlcipher-4.19.db${end}`), file + end)
+    const [key, toKey] = [importKey(Buffer.from(manifest419.keyHex, 'hex'), 'db'), testKey()]
+    const terms = Array.from({ length: manifest419.pages }, (_, i) => `term${i}`)
+    const check = (db: Database.Database, want: string[]): void => {
+      expect(db.pragma('integrity_check', { simple: true })).toBe('ok')
+      for (const term of want) expect(new DocStore(db).searchRows(null, term), term).toHaveLength(want.filter((w) => w.startsWith(term)).length)
+      expect(db.prepare('SELECT count(*) AS n FROM updates').get()).toEqual({ n: want.length })
+    }
+    const db = openDatabase(file, key)
+    check(db, terms)
+    const store = new DocStore(db)
+    store.append('page_new', new Uint8Array([1, 2, 3]))
+    store.replaceSearchPage({ pageId: 'new', sectionId: 's', notebookId: 'n' }, [{ boxId: 'b', ord: 0, text: 'later' }])
+    store.close()
+    const outFile = tempFile()
+    copyAndRekey({ fromFile: file, fromKey: key, outFile, toKey })
+    for (const [f, k] of [[file, key], [outFile, toKey]] as const) {
+      const again = openDatabase(f, k)
+      check(again, [...terms, 'later'])
+      again.close()
+    }
+    expect(() => openDatabase(outFile, key)).toThrow(WrongKey)
   })
 
   it('T-DB-02: a keyed connection runs on the module\'s OpenSSL, in FIPS mode when the provider is loaded', () => {
