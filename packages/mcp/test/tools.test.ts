@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PageDoc, agentPageMarkdown } from '@slate/core'
 import { appendToPage, createPage, listTree, NOT_PERMITTED, readPage, search } from '../src/tools'
+import { UnreadablePage } from '../src/source'
 import { memorySource } from './memorySource'
 
 describe('MCP tools', () => {
@@ -36,6 +37,20 @@ describe('MCP tools', () => {
     expect(md).toContain('kubectl rollout status')
     expect(md).toContain('[private box omitted]')
     expect(md).not.toContain('hunter2')
+  })
+
+  it('searches past a page that cannot be read and says which it was, but stops when the source itself fails', async () => {
+    const { source, seed } = memorySource()
+    const { ops, deploy, grant } = seed()
+    grant(ops, 'readwrite')
+    const { pageId } = await createPage(source, 'nb1', ops, 'Second', 'kubectl get pods')
+    const failing = (err: Error): typeof source => ({ ...source, readPage: (id) => (id === deploy.pageId ? Promise.reject(err) : source.readPage(id)) })
+    const hits = await search(failing(new UnreadablePage()), 'kubectl')
+    expect(hits.map((h) => [h.pageId, h.snippet])).toEqual([
+      [deploy.pageId, '[page could not be read, so it was not searched]'],
+      [pageId, 'kubectl get pods'],
+    ])
+    await expect(search(failing(new Error('locked')), 'kubectl')).rejects.toThrow('locked')
   })
 
   it('searches only granted, non-private content', async () => {
