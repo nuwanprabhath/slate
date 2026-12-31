@@ -125,8 +125,8 @@ export class NotebookDoc {
     return this.create('section', parent, { title, color })
   }
 
-  addPage(sectionId: TreeID, title = 'Untitled page'): { id: TreeID; pageId: string } {
-    const pageId = newId()
+  /** `pageId`: of a page whose document is already stored, so that it never shows up empty. */
+  addPage(sectionId: TreeID, title = 'Untitled page', pageId = newId()): { id: TreeID; pageId: string } {
     return { id: this.create('page', sectionId, { title, pageId, level: 0 }), pageId }
   }
 

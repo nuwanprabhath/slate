@@ -54,6 +54,8 @@ function acquire(pageId: string, persistence: DocPersistence): { entry: Entry; e
   }
   const entry: Entry = { session: PageSession.open(pageId, persistence), users: 1, kept: false }
   entries.set(pageId, entry)
+  // A page that did not open is tried afresh next time.
+  entry.session.catch(() => entries.get(pageId) === entry && entries.delete(pageId))
   return { entry, existed: false }
 }
 

@@ -21,6 +21,7 @@ const api: SlateApi = {
     load: (docId) => ipcRenderer.invoke(CH.docsLoad, docId),
     append: (docId, update) => ipcRenderer.invoke(CH.docsAppend, docId, update),
     remove: (docId) => ipcRenderer.invoke(CH.docsRemove, docId),
+    recover: (docId) => ipcRenderer.invoke(CH.docsRecover, docId),
   },
   blobs: {
     put: (bytes, mime) => ipcRenderer.invoke(CH.blobsPut, bytes, mime),

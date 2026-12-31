@@ -24,6 +24,14 @@ export function notebookView(id: string, doc: NotebookDoc): NotebookView {
   return { id, name: doc.name, items, access }
 }
 
+/** `readPage` on a page whose stored document cannot be read. Every other failure (the vault locked, no database) is not the page's. */
+export class UnreadablePage extends Error {
+  override name = 'UnreadablePage'
+  constructor(cause?: unknown) {
+    super('This page cannot be read. Open it in Slate to see what can be recovered.', { cause })
+  }
+}
+
 export type AuditOutcome = 'ok' | 'denied' | 'not-found'
 
 export interface AuditEntry {
@@ -47,6 +55,7 @@ export interface DocSource {
    * without calling `fn`, when there is no such notebook.
    */
   withNotebook<T>(notebookId: string, fn: (doc: NotebookDoc) => Promise<T>): Promise<T | null>
+  /** Throws `UnreadablePage` when the page is there but its document cannot be read. */
   readPage(pageId: string): Promise<AgentPage>
   /** Adds a box below the existing ones and persists the page. */
   appendBox(pageId: string, blocks: PMJSON[]): Promise<{ boxId: string }>

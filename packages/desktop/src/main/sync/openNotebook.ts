@@ -1,4 +1,4 @@
-import { NotebookDoc, PageDoc } from '@slate/core'
+import { noteLoroError, NotebookDoc, PageDoc } from '@slate/core'
 import type { DocStore } from '../store'
 
 export interface NotebookFacts {
@@ -39,6 +39,16 @@ export function pickNotebook({ notebooks, deviceId, current, userChose }: PickIn
 
 const PREFIX = 'notebook:'
 
+function isEmptyPage(store: DocStore, docId: string): boolean {
+  try {
+    return PageDoc.fromUpdates(store.load(docId)).listBoxes().length === 0
+  } catch (err) {
+    // A page that cannot be read holds something.
+    noteLoroError(err)
+    return false
+  }
+}
+
 /**
  * What the store knows about each notebook. There is no edit time in a doc, so "modified" is the
  * last time any device opened it.
@@ -47,7 +57,7 @@ export function notebookFacts(store: DocStore): NotebookFacts[] {
   return store.list(PREFIX).map((docId) => {
     const doc = NotebookDoc.fromUpdates(store.load(docId))
     const openOn = doc.openOn()
-    const empty = doc.allPageIds().every((pageId) => PageDoc.fromUpdates(store.load(`page:${pageId}`)).listBoxes().length === 0)
+    const empty = doc.allPageIds().every((pageId) => isEmptyPage(store, `page:${pageId}`))
     return { id: docId.slice(PREFIX.length), openOn, modifiedAt: latest(openOn), empty }
   })
 }

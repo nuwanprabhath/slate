@@ -1,5 +1,10 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { NotebookDoc, PageDoc } from '@slate/core'
 import { describe, expect, it } from 'vitest'
-import { pickNotebook, type NotebookFacts } from './openNotebook'
+import { DocStore } from '../store'
+import { notebookFacts, pickNotebook, type NotebookFacts } from './openNotebook'
 
 const nb = (id: string, openOn: Record<string, number>, modifiedAt = 0, empty = false): NotebookFacts => ({ id, openOn, modifiedAt, empty })
 const ME = 'me'
@@ -41,5 +46,19 @@ describe('pickNotebook', () => {
 
   it('is null when there is nothing else to open', () => {
     expect(pickNotebook({ notebooks: [nb('default', {}, 0, true)], deviceId: ME, current: 'default', userChose: false })).toBeNull()
+  })
+})
+
+describe('notebookFacts', () => {
+  it('a page that cannot be read is not an empty one', () => {
+    const store = new DocStore(join(mkdtempSync(join(tmpdir(), 'slate-facts-')), 'slate.db'))
+    const nb = NotebookDoc.create('N')
+    const { pageId } = nb.addPage(nb.addSection('S'))
+    store.append('notebook:n', nb.doc.export({ mode: 'snapshot' }))
+    store.append(`page:${pageId}`, new PageDoc().doc.export({ mode: 'snapshot' }))
+    expect(notebookFacts(store).map((n) => n.empty)).toEqual([true])
+    store.append(`page:${pageId}`, new Uint8Array(40).fill(7), 'remote')
+    expect(notebookFacts(store).map((n) => n.empty)).toEqual([false])
+    store.close()
   })
 })

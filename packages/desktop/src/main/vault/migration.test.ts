@@ -392,7 +392,13 @@ describe('resetSyncBookkeeping', () => {
     }
     expect((await sync()).report.pushed).toBe(1)
     expect((await sync()).report.pushed).toBe(0)
+    const cutOff = new DocStore(file)
+    for (const key of ['unsettledDocs', 'unsettled:page:1']) cutOff.setSyncMeta(key, new TextEncoder().encode('null'))
+    cutOff.close()
     resetSyncBookkeeping(file, null)
+    const reset = new DocStore(file)
+    expect(reset.syncMetaKeys('unsettled')).toEqual([])
+    reset.close()
     const again = await sync(new MemoryDrive())
     expect(again.report.pushed).toBe(1)
     expect([...again.drive.files.keys()]).toContain(`blobs/${name}`)

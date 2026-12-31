@@ -43,7 +43,7 @@ export default defineConfig(({ mode }) => ({
     define: { __SLATE_E2E_BUILD__: JSON.stringify(mode === 'e2e') },
     build: {
       rollupOptions: {
-        input: { index: 'src/main/index.ts', mcp: 'src/mcp/cli.ts', 'import-cli': 'src/mcp/importCli.ts' },
+        input: { index: 'src/main/index.ts', recoverWorker: 'src/main/recoverWorker.ts', mcp: 'src/mcp/cli.ts', 'import-cli': 'src/mcp/importCli.ts' },
       },
     },
   },

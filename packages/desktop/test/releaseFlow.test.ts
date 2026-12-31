@@ -1,7 +1,9 @@
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { cacheKey, INPUTS } from '../../../scripts/ci/native-cache-key.mjs'
 import type { Manifest, WorkflowRun } from '../../../scripts/release-artifacts.mjs'
@@ -315,4 +317,15 @@ describe('typing the version', () => {
     expect(await type('0.9.3')).toEqual({ yes: false, asked: 1 })
     expect(await type('y', '0.9.4')).toEqual({ yes: false, asked: 1 })
   })
+})
+
+describe('keeping the Mac awake', () => {
+  it('does not keep the release script from ending: what keeps the Mac awake waits for the script itself', () => {
+    const script = pathToFileURL(join(import.meta.dirname, '../../../scripts/release.mjs')).href
+    // Stands in for caffeinate, which ends once the script has: it does here too, or after 20 s.
+    const helper = `const ended = setInterval(() => { try { process.kill(Number(process.argv[1]), 0) } catch { process.exit() } }, 100); setTimeout(() => process.exit(), 20000)`
+    const code = `const { keepAwake } = await import(${JSON.stringify(script)}); keepAwake(process.execPath, ['-e', ${JSON.stringify(helper)}, String(process.pid)])`
+    const { status, signal } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { timeout: 10_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+    expect({ status, signal }).toEqual({ status: 0, signal: null })
+  }, 15_000)
 })

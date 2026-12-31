@@ -1,5 +1,5 @@
 import { agentMarkdown, markdownToBlocks, type Access, type TreeItem } from '@slate/core'
-import type { AuditOutcome, DocSource, NotebookView } from './source'
+import { UnreadablePage, type AuditOutcome, type DocSource, type NotebookView } from './source'
 
 /** One message for unknown and forbidden ids alike, so an agent cannot probe what exists. */
 export const NOT_PERMITTED = 'not found or not permitted'
@@ -115,7 +115,16 @@ export function search(src: DocSource, query: string): Promise<SearchHit[]> {
       for (const item of pages) {
         if (!item.pageId || !ref.access.has(item.id)) continue
         if (++read % PAGES_PER_TURN === 0) await nextTurn()
-        for (const box of (await src.readPage(item.pageId)).boxes) {
+        const page = await src.readPage(item.pageId).catch((err: unknown) => {
+          if (err instanceof UnreadablePage) return null
+          throw err
+        })
+        if (page === null) {
+          // Said, not skipped: an agent would take silence for "not on this page".
+          hits.push({ notebookId: ref.id, pageId: item.pageId, title: item.title, snippet: '[page could not be read, so it was not searched]' })
+          continue
+        }
+        for (const box of page.boxes) {
           if (box.markdown === null) continue
           const at = box.markdown.toLowerCase().indexOf(needle)
           if (at < 0) continue

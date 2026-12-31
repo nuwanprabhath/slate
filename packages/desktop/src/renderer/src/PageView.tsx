@@ -1,18 +1,29 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { NotebookDoc, TreeItem } from '@slate/core'
 import { Canvas, type PageSession } from '@slate/editor'
 import type { ConflictRecord } from '@slate/sync'
 import { currentSession } from './currentSession'
 import { FindBar } from './find/FindBar'
 import { closePageSession, openPageSession } from './find/notesReplace'
+import { CannotOpen, RecoveredView } from './recover/RecoveredView'
 import { ConflictResolver } from './sync/ConflictResolver'
 
 /** Read by the e2e test hooks; cheap enough to keep in production builds. */
 export const pageOpenTiming = { startedAt: 0, lastMs: null as number | null }
 
-export function PageView({ nb, item }: { nb: NotebookDoc; item: TreeItem }) {
+/** A box that fails to draw must not take the whole window with it. */
+class CanvasGuard extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  override render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children
+  }
+}
+
+export function PageView({ nb, item, onOpenPage }: { nb: NotebookDoc; item: TreeItem; onOpenPage: (id: string) => void }) {
   const pageId = item.pageId!
   const [session, setSession] = useState<PageSession | null>(null)
+  const [unreadable, setUnreadable] = useState(false)
   const [title, setTitle] = useState(item.title)
   const titleRef = useRef<HTMLInputElement>(null)
 
@@ -30,7 +41,7 @@ export function PageView({ nb, item }: { nb: NotebookDoc; item: TreeItem }) {
       opened = s
       currentSession.set(s)
       setSession(s)
-    })
+    }, () => !cancelled && setUnreadable(true))
     return () => {
       cancelled = true
       if (opened) {
@@ -66,6 +77,11 @@ export function PageView({ nb, item }: { nb: NotebookDoc; item: TreeItem }) {
     [refreshConflicts],
   )
 
+  const recovered = (
+    <CanvasGuard fallback={<CannotOpen />}>
+      <RecoveredView nb={nb} pageId={pageId} onOpen={onOpenPage} />
+    </CanvasGuard>
+  )
   return (
     <div
       className="page-view"
@@ -97,8 +113,13 @@ export function PageView({ nb, item }: { nb: NotebookDoc; item: TreeItem }) {
         }}
       />
       <h1 className="page-print-title">{title || 'Untitled page'}</h1>
-      {session && <Canvas session={session} conflicts={conflictBoxes} onConflictClick={openConflict} />}
-      {session && <FindBar session={session} />}
+      {unreadable && recovered}
+      {session && (
+        <CanvasGuard fallback={recovered}>
+          <Canvas session={session} conflicts={conflictBoxes} onConflictClick={openConflict} />
+          <FindBar session={session} />
+        </CanvasGuard>
+      )}
       {resolving &&<ConflictResolver conflict={resolving} onClose={closeResolver} />}
     </div>
   )

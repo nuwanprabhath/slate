@@ -1,5 +1,5 @@
-import { agentBoxes, importParts, NotebookDoc, PageDoc, placeBelow, type AgentPage, type PMJSON } from '@slate/core'
-import { notebookView, type DocSource } from '@slate/mcp'
+import { agentBoxes, importParts, noteLoroError, NotebookDoc, PageDoc, placeBelow, type AgentPage, type PMJSON } from '@slate/core'
+import { notebookView, UnreadablePage, type DocSource } from '@slate/mcp'
 import type { DocCursor, DocStore } from '../store'
 
 /** Decoded docs kept between calls, oldest evicted first. `search` reads every shared page per call. */
@@ -20,6 +20,16 @@ type Retire<T> = (doc: T) => void
  * and those go in a finalizer task: a caller reading many pages must yield a turn now and then (FX-33).
  */
 const freePage: Retire<PageDoc> = (page) => page.doc.free()
+
+/** Around what reads a page's document and nothing else, so that a store that is locked still says so. */
+function readable<T>(read: () => T): T {
+  try {
+    return read()
+  } catch (err) {
+    noteLoroError(err)
+    throw new UnreadablePage(err)
+  }
+}
 
 
 /**
@@ -97,7 +107,7 @@ export function storeDocSource(
     return { doc, changed: !reuse || parts.length > 0 }
   }
 
-  const cachedPage = (docId: string) => cached(pages, CACHED_PAGES, freePage, docId, PageDoc.fromUpdates, (p, parts) => importParts(p.doc, parts))
+  const cachedPage = (docId: string) => cached(pages, CACHED_PAGES, freePage, docId, (parts) => readable(() => PageDoc.fromUpdates(parts)), (p, parts) => readable(() => importParts(p.doc, parts)))
   const cachedNotebook = (docId: string) => cached(notebooks, CACHED_NOTEBOOKS, retireNotebook, docId, NotebookDoc.fromUpdates, (n, parts) => importParts(n.doc, parts))
 
   const save = (docId: string, update: Uint8Array) => {
@@ -132,7 +142,7 @@ export function storeDocSource(
       const { doc, changed } = cachedPage(docId)
       const known = views.get(docId)
       if (known && !changed) return known
-      const view: AgentPage = { boxes: agentBoxes(doc) }
+      const view: AgentPage = { boxes: readable(() => agentBoxes(doc)) }
       views.set(docId, view)
       return view
     },

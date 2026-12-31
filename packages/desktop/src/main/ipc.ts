@@ -12,6 +12,7 @@ import { ImageTooLarge, type BlobStore } from './blobs'
 import type { AuthService } from './onenote/auth'
 import type { ImportService } from './onenote/importService'
 import { onSettingsWritten, readSettings, writeSettings } from './settings'
+import { recoverStored } from './recover'
 import type { SearchIndex } from './search/searchIndex'
 import type { DocStore } from './store'
 import type { SyncService } from './sync/syncService'
@@ -45,6 +46,10 @@ export function registerIpc(ipc: IpcRegistrar, store: () => DocStore, blobs: () 
     if (!isDocId(docId)) refuse(CH.docsRemove)
     store().remove(docId)
     onRemove(docId)
+  })
+  ipc.handle(CH.docsRecover, (_e, docId: unknown) => {
+    if (!isDocId(docId)) refuse(CH.docsRecover)
+    return recoverStored(store().load(docId))
   })
   // The byte cap stays in `BlobStore.put`, whose ImageTooLarge tells the person how big their image was.
   ipc.handle(CH.blobsPut, (e, bytes: unknown, mime: unknown) => {

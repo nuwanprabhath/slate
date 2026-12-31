@@ -18,6 +18,7 @@ import * as agentViewModule from '../src/agentView'
 import * as contentModule from '../src/content'
 import * as fieldLinksModule from '../src/fieldLinks'
 import * as importPartsModule from '../src/importParts'
+import * as recoverPageModule from '../src/recoverPage'
 import * as replaceModule from '../src/replace'
 import { agentBoxes, agentPageMarkdown, placeBelow } from '../src/agentView'
 import { contentToJSON, writeContent } from '../src/content'
@@ -26,6 +27,7 @@ import { withHandles } from '../src/handles'
 import { exportVerifiedSnapshot, importParts } from '../src/importParts'
 import { PageDoc } from '../src/page'
 import type { PMJSON } from '../src/plaintext'
+import { recoverPage } from '../src/recoverPage'
 import { applyReplace, planReplace, rehearseReplace, replaceInPage, type PlannedEdit } from '../src/replace'
 import { NotebookDoc, type TreeItem } from '../src/tree'
 
@@ -143,6 +145,7 @@ const PAGE_CASES: Record<string, Case<PageFx>> = {
     return () => page.addBoxCopies(copies)
   }),
   getBox: of(({ page, ids }) => () => page.getBox(ids[1]!)),
+  boxIds: of(({ page }) => () => page.boxIds()),
   listBoxes: of(({ page }) => () => page.listBoxes()),
   // The one method that hands a handle out: the caller binds to it or writes into it, and frees it.
   contentMap: { arrange: ({ page, ids }) => () => page.contentMap(ids[1]!), keeps: () => 1 },
@@ -189,7 +192,7 @@ const NOTEBOOK_PRIVATE = ['tree', 'accessMap', 'node', 'requireNode', 'kindOf', 
 
 const plan = (page: PageDoc): PlannedEdit[] => planReplace(page, 'needle', PLAIN, 'thread', { preserveCase: false })
 
-/** The functions of content.ts, fieldLinks.ts, replace.ts, agentView.ts and importParts.ts that are handed a document or a container. */
+/** The functions of content.ts, fieldLinks.ts, replace.ts, agentView.ts, importParts.ts and recoverPage.ts that are handed a document or a container. */
 const FUNCTION_CASES: Record<string, Case<PageFx>> = {
   writeContent: of(({ page }) => {
     const root = page.contentMap(page.addBox({ x: 0, y: 0, width: 1 }))!
@@ -222,6 +225,11 @@ const FUNCTION_CASES: Record<string, Case<PageFx>> = {
     const doc = new LoroDoc()
     return () => importParts(doc, SHALLOW_PAGE_PARTS)
   }),
+  // Every way through it: all rows, box by box, and without the damaged one.
+  recoverPage: of(({ page }) => {
+    const parts = [page.doc.export({ mode: 'snapshot' }), new Uint8Array(40).fill(7)]
+    return () => expect(recoverPage(parts)).toMatchObject({ damaged: true, leftOut: 1 })
+  }),
 }
 /** Exported functions that are handed neither a document nor a container. */
 const FUNCTIONS_WITHOUT_A_DOCUMENT = ['agentMarkdown', 'expandReplacement', 'linkFieldCodesInDom', 'linkFieldRuns', 'preserveCaseOf']
@@ -252,7 +260,7 @@ describe('every way core touches a document leaves no handle alive (FX-36)', () 
   it('has a case for every PageDoc and NotebookDoc method, and for every function of the files that read Loro', () => {
     expect([...Object.keys(PAGE_CASES), ...PAGE_PRIVATE].sort()).toEqual(methodsOf(PageDoc.prototype))
     expect([...Object.keys(NOTEBOOK_CASES), ...NOTEBOOK_PRIVATE].sort()).toEqual(methodsOf(NotebookDoc.prototype))
-    const functions = [contentModule, fieldLinksModule, replaceModule, agentViewModule, importPartsModule].flatMap(functionsOf)
+    const functions = [contentModule, fieldLinksModule, replaceModule, agentViewModule, importPartsModule, recoverPageModule].flatMap(functionsOf)
     expect([...Object.keys(FUNCTION_CASES), ...FUNCTIONS_WITHOUT_A_DOCUMENT].sort()).toEqual(functions.sort())
   })
 
@@ -462,7 +470,7 @@ function unownedReads(file: string, lines: string[]): string[] {
 }
 
 /** The files that import Loro or are handed a PageDoc or NotebookDoc. A new one needs balance cases above. */
-const FILES_THAT_REACH_LORO = ['agentView.ts', 'content.ts', 'fieldLinks.ts', 'importParts.ts', 'page.ts', 'replace.ts', 'tree.ts']
+const FILES_THAT_REACH_LORO = ['agentView.ts', 'content.ts', 'fieldLinks.ts', 'importParts.ts', 'page.ts', 'recoverPage.ts', 'replace.ts', 'tree.ts']
 
 describe("core's source reads Loro only through a handle scope (FX-36)", () => {
   const files = readdirSync(SRC).filter((name) => name.endsWith('.ts') && name !== 'handles.ts')

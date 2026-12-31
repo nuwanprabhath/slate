@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { NotebookDoc, PageDoc, writeContent, type PMJSON } from '@slate/core'
+import { LORO_FAULT_LIMIT, noteLoroError, resetLoroFaults, NotebookDoc, PageDoc, writeContent, type PMJSON } from '@slate/core'
 import type { SearchQuery } from '../../shared/api'
 import { COMPACT_IDLE_MS, DocStore } from '../store'
 import { SEARCH_INDEX_VERSION, SearchIndex } from './searchIndex'
@@ -250,6 +250,38 @@ describe('SearchIndex', () => {
     expect(index.query(q('row 59')).total).toBe(1)
     expect(index.query(q('row 0')).total).toBe(1)
     expect(rows()).toBe(PAGES)
+  })
+
+  it('a page that cannot be read keeps the rows it has, and the build and every other page go on', () => {
+    const { store, index, p1, p2 } = setup()
+    store.append(`page:${p1.pageId}`, new Uint8Array(40).fill(7), 'remote')
+    index.docChanged(`page:${p1.pageId}`)
+    expect(index.query(q('alpha')).pages.map((p) => p.pageId).sort()).toEqual([p1.pageId, p2.pageId].sort())
+    // From nothing, as after an update of the index: its text cannot be read, the others' can.
+    store.clearSearch()
+    store.setSyncMeta('search.version', new TextEncoder().encode('0'))
+    const again = new SearchIndex(store, { debounceMs: 10_000, schedule: (run) => run() })
+    open.push(again)
+    expect(again.ensureBuilt()).toBe(true)
+    expect(again.query(q('alpha')).pages.map((p) => p.pageId)).toEqual([p2.pageId])
+    expect(again.ensureBuilt()).toBe(false)
+  })
+
+  it('stops a build once Loro itself has failed too often, and finishes it at the next start', () => {
+    const { store, p1, p2 } = setup()
+    store.clearSearch()
+    store.setSyncMeta('search.version', new TextEncoder().encode('0'))
+    const failure = Object.assign(new Error('unreachable'), { name: 'RuntimeError' })
+    for (let i = 0; i < LORO_FAULT_LIMIT; i++) noteLoroError(failure)
+    try {
+      new SearchIndex(store, { schedule: (run) => run() }).ensureBuilt()
+    } finally {
+      resetLoroFaults()
+    }
+    const next = new SearchIndex(store, { debounceMs: 10_000, schedule: (run) => run() })
+    open.push(next)
+    expect(next.ensureBuilt()).toBe(true)
+    expect(next.query(q('alpha')).pages.map((p) => p.pageId).sort()).toEqual([p1.pageId, p2.pageId].sort())
   })
 
   it('a build started just before the notes close (a purge, then a lock or quit) never touches the closed store', () => {

@@ -79,7 +79,8 @@ describe('transport parsing (F4b properties 5 and 6)', () => {
         parseSshKex(real)
         parseCurlTls(real)
       },
-      { p99OverBenign: Number.POSITIVE_INFINITY }
+      // The benign parse takes about 2 µs: a pause in one call of 200 was enough to fail the mean.
+      { p99OverBenign: Number.POSITIVE_INFINITY, bestOf: 3 }
     )
     fc.assert(
       fc.property(

@@ -1,3 +1,4 @@
+import type { RecoveredPage } from '@slate/core'
 import type { ImportProgress, OneNoteNotebook } from '@slate/importer'
 import type { ConflictRecord, SyncReport } from '@slate/sync'
 import type { FontOverride } from './theme/fonts'
@@ -547,6 +548,8 @@ export interface SlateApi {
     load(docId: string): Promise<Uint8Array[]>
     append(docId: string, update: Uint8Array): Promise<void>
     remove(docId: string): Promise<void>
+    /** What can still be read of a page that does not open. Writes nothing. */
+    recover(docId: string): Promise<RecoveredPage>
   }
   blobs: {
     put(bytes: Uint8Array, mime: string): Promise<string>

@@ -413,7 +413,7 @@ function Workspace({ library, onShowImport, banners }: { library: Library; onSho
         <main className="app-main">
           <UpdateBanner />
           <Toolbar />
-          {page?.pageId ? <PageView key={`${page.pageId}:${reloads}`} nb={entry.doc} item={page} /> : <div className="empty">No page selected</div>}
+          {page?.pageId ? <PageView key={`${page.pageId}:${reloads}`} nb={entry.doc} item={page} onOpenPage={(id) => setSelection({ notebookId: entry.id, sectionId: section?.id ?? null, pageId: id })} /> : <div className="empty">No page selected</div>}
         </main>
       </div>
       <FirstRunPrivacy />

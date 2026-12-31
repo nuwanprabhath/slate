@@ -6,6 +6,31 @@ All notable changes to Slate are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.3] - 2027-01-01
+
+A page that does not open shows what can still be read of it, and a sync that is cut off keeps every edit.
+
+### Added
+
+- A page that does not open now shows what can still be read of it, and says which boxes or later changes could not be read. "Save as
+  a new page" puts that in a page of its own beside the original, which syncs like any other. Nothing is written until you
+  press it, and what is stored of the original is never changed. Every box on the new page starts out private, hidden from AI
+  agents, until you unlock it.
+
+### Changed
+
+- Dependencies, each at least a week old (from Dependabot #37 and #38, and its alerts): Vite 8.4.6, the React plugin 6.4.0, ws 8.23.4,
+  domutils 4.1.2 (used by the OneNote import) and semver 7.8.6 (used by the updater). loro-crdt stays at 1.20.0.
+
+### Fixed
+
+- A box edited here and deleted on another device comes back, as it should, also when the sync that brought the deletion was
+  cut off partway.
+- One page that cannot be read no longer stops search for the others. An agent searching your notes is told which page was not
+  searched.
+- Find and replace tries a page again after it failed to open.
+- For maintainers: the release script ends when its work is done.
+
 ## [0.10.2] - 2026-12-31
 
 A newer notes database engine and dependency updates (#35, #36).

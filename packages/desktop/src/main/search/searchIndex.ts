@@ -1,4 +1,4 @@
-import { compileQuery,hasNestedUnboundedQuantifier, importParts, matchAll, NotebookDoc, PageDoc, type PMJSON, type TreeItem } from '@slate/core'
+import { loroIsWorn, noteLoroError, compileQuery,hasNestedUnboundedQuantifier, importParts, matchAll, NotebookDoc, PageDoc, type PMJSON, type TreeItem } from '@slate/core'
 import type { SearchMatch, SearchPageResult, SearchQuery, SearchResults } from '../../shared/api'
 import type { DocCursor, DocStore, SearchRow } from '../store'
 import { snippetAround } from './snippet'
@@ -116,6 +116,11 @@ export class SearchIndex {
     while (pending.length > 0 && this.pending === pending) {
       const docId = pending.shift()!
       this.indexPage(docId.slice('page:'.length))
+      if (loroIsWorn()) {
+        // Sound pages fail as well from here on. The build carries on from its last recorded page at the next start.
+        this.pending = null
+        return
+      }
       this.store.setSyncMeta(PROGRESS_KEY, new TextEncoder().encode(`${SEARCH_INDEX_VERSION}\n${docId}`))
       if (!untilDone && this.now() - started >= this.sliceMs) break
     }
@@ -231,19 +236,39 @@ export class SearchIndex {
       this.live.set(docId, known)
       return
     }
-    const page = full || !known ? PageDoc.fromUpdates(parts) : known.page
-    if (!full && known) importParts(page.doc, parts)
-    this.live.set(docId, { page, cursor })
+    const read = this.rowsOf(() => {
+      const page = full || !known ? PageDoc.fromUpdates(parts) : known.page
+      if (!full && known) importParts(page.doc, parts)
+      return page
+    })
+    if (!read) return
+    this.live.set(docId, { page: read.page, cursor })
     if (this.live.size > LIVE_PAGES) this.live.delete(this.live.keys().next().value!)
     const m = this.pageMeta().get(pageId)
-    this.store.replaceSearchPage({ pageId, sectionId: m?.sectionId ?? '', notebookId: m?.notebookId ?? '' }, pageRows(page))
+    this.store.replaceSearchPage({ pageId, sectionId: m?.sectionId ?? '', notebookId: m?.notebookId ?? '' }, read.rows)
   }
 
   private indexPage(pageId: string): void {
     const updates = this.store.load(`page:${pageId}`)
     if (updates.length === 0) return this.store.removeSearchPage(pageId)
+    const read = this.rowsOf(() => PageDoc.fromUpdates(updates))
+    if (!read) return
     const m = this.pageMeta().get(pageId)
-    this.store.replaceSearchPage({ pageId, sectionId: m?.sectionId ?? '', notebookId: m?.notebookId ?? '' }, pageRows(PageDoc.fromUpdates(updates)))
+    this.store.replaceSearchPage({ pageId, sectionId: m?.sectionId ?? '', notebookId: m?.notebookId ?? '' }, read.rows)
+  }
+
+  /**
+   * Null for a page that cannot be read: it keeps the rows it has, so its text is still found, and every other page
+   * is indexed as always. Thrown, the error would stop the build for good, or fail the search that asked.
+   */
+  private rowsOf(load: () => PageDoc): { page: PageDoc; rows: ReturnType<typeof pageRows> } | null {
+    try {
+      const page = load()
+      return { page, rows: pageRows(page) }
+    } catch (err) {
+      noteLoroError(err)
+      return null
+    }
   }
 
   /** A notebook changed (a page moved, renamed or deleted): re-read the tree and fix the rows' scope. */
