@@ -9,8 +9,8 @@ const paragraph = (seed: number): string => {
 
 const BOX = 100
 
-/** A page of `kb` KB of text, and the milliseconds per paragraph that reading every box of it takes. */
-function pageOf(kb: number): () => number {
+/** Makes a page of `kb` KB of text; gives the milliseconds that reading every box of it `reads` times takes. */
+function pageOf(kb: number, reads: number): () => number {
   const count = Math.round((kb * 1000) / 300)
   const page = new PageDoc()
   for (let i = 0; i < count; i += BOX)
@@ -19,10 +19,11 @@ function pageOf(kb: number): () => number {
   const stored = PageDoc.fromUpdates([page.doc.export({ mode: 'snapshot' })])
   return () => {
     const start = performance.now()
-    const blocks = stored.listBoxes().reduce((n, box) => n + (stored.boxContent(box.id)?.content?.length ?? 0), 0)
+    let blocks = 0
+    for (let i = 0; i < reads; i++) for (const box of stored.listBoxes()) blocks += stored.boxContent(box.id)?.content?.length ?? 0
     const took = performance.now() - start
-    expect(blocks).toBe(count)
-    return took / count
+    expect(blocks).toBe(count * reads)
+    return took
   }
 }
 
@@ -30,8 +31,8 @@ function pageOf(kb: number): () => number {
 // search index reads pages in main, which stood still meanwhile. A ratio, so a slow machine does not matter.
 it('a paragraph costs no more to read on a page of 1.5 MB than on one of 300 KB', { timeout: 60_000 }, () => {
   // About 2 with 1.20.0, 146 with 1.21.1.
-  const [large, small] = [pageOf(1500), pageOf(300)]
-  // In turns, and the best of six of each: whatever else the machine does then slows both.
+  // As many paragraphs in each measurement, and in turns: on a busy machine a longer one is interrupted more often.
+  const [large, small] = [pageOf(1500, 1), pageOf(300, 5)]
   const times = Array.from({ length: 6 }, () => [large(), small()] as const)
   expect(Math.min(...times.map(([t]) => t)) / Math.min(...times.map(([, t]) => t))).toBeLessThan(8)
 })
