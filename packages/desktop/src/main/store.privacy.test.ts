@@ -107,7 +107,7 @@ describe('forgetSync (GDPR-06; called by SyncService.forget)', () => {
   function seeded(): DocStore {
     const store = new DocStore(tempDb(), { compact: false })
     // OneDrive's engine keys are unprefixed; a git remote's sit under `git:<url>#<branch>:`.
-    for (const key of ['deltaCursor', 'changedSeq', 'deviceRecord', 'pushed:page:1', 'seq:page:1', 'chunks:page:1', 'snapshot:page:1', 'stale:page:1', 'base:page:1'])
+    for (const key of ['deltaCursor', 'changedSeq', 'deviceRecord', 'pushed:page:1', 'seq:page:1', 'chunks:page:1', 'snapshot:page:1', 'stale:page:1', 'base:page:1', 'unsettled:page:1', 'unsettledDocs'])
       store.setSyncMeta(key, bytes('od'))
     for (const key of ['deltaCursor', 'pushed:page:1', 'blob:abc.png']) {
       store.setSyncMeta(GIT + key, bytes('git'))
@@ -151,7 +151,7 @@ describe('forgetSync (GDPR-06; called by SyncService.forget)', () => {
     const store = seeded()
     store.forgetSync(null, null)
     const keys = allMeta(store)
-    for (const gone of ['deltaCursor', 'changedSeq', 'deviceRecord', 'pushed:page:1', 'seq:page:1', 'chunks:page:1', 'snapshot:page:1', 'stale:page:1', 'base:page:1'])
+    for (const gone of ['deltaCursor', 'changedSeq', 'deviceRecord', 'pushed:page:1', 'seq:page:1', 'chunks:page:1', 'snapshot:page:1', 'stale:page:1', 'base:page:1', 'unsettled:page:1', 'unsettledDocs'])
       expect(keys, gone).not.toContain(gone)
     expect(keys.filter((k) => k.startsWith('git:'))).toHaveLength(7)
     expect(keys).toEqual(expect.arrayContaining(['search.version', 'search.progress', 'pq:transport-probed-at']))
@@ -159,6 +159,14 @@ describe('forgetSync (GDPR-06; called by SyncService.forget)', () => {
     expect(store.syncSeen(`${GIT}item-2`, 'e2')).toBe(true)
     expect(store.blobSynced('abc.png')).toBe(false)
     expect(store.transportObservations()).toHaveLength(2)
+    store.close()
+  })
+
+  it('deleting a page removes the text a sync cut off partway kept of it, under every connection', () => {
+    const store = seeded()
+    for (const prefix of ['', GIT, OTHER_GIT]) for (const id of ['page:1', 'page:12']) store.setSyncMeta(`${prefix}unsettled:${id}`, bytes('text'))
+    store.remove('page:1')
+    expect(allMeta(store).filter((k) => k.includes('unsettled:'))).toEqual(['', GIT, OTHER_GIT].map((prefix) => `${prefix}unsettled:page:12`).sort())
     store.close()
   })
 

@@ -406,8 +406,8 @@ export class DocStore {
         this.prepare(`DELETE FROM sync_seen WHERE item_id LIKE ? ESCAPE '\\'`).run(like)
       } else {
         this.prepare(
-          `DELETE FROM sync_meta WHERE key IN ('deviceRecord', 'deltaCursor', 'changedSeq')
-             OR key LIKE 'pushed:%' OR key LIKE 'seq:%' OR key LIKE 'chunks:%' OR key LIKE 'snapshot:%' OR key LIKE 'stale:%' OR key LIKE 'base:%'`,
+          `DELETE FROM sync_meta WHERE key IN ('deviceRecord', 'deltaCursor', 'changedSeq', 'unsettledDocs')
+             OR key LIKE 'unsettled:%' OR key LIKE 'pushed:%' OR key LIKE 'seq:%' OR key LIKE 'chunks:%' OR key LIKE 'snapshot:%' OR key LIKE 'stale:%' OR key LIKE 'base:%'`,
         ).run()
         this.prepare(`DELETE FROM sync_seen WHERE item_id NOT LIKE 'git:%'`).run()
         this.prepare('DELETE FROM blob_synced').run()
@@ -555,6 +555,9 @@ export class DocStore {
       this.prepare('DELETE FROM snapshots WHERE doc_id = ?').run(docId)
       this.prepare('DELETE FROM updates WHERE doc_id = ?').run(docId)
       this.prepare('DELETE FROM doc_heads WHERE doc_id = ?').run(docId)
+      // A sync cut off partway keeps text of the page there, under every connection's prefix.
+      const like = `%:unsettled:${docId.replace(/[\\%_]/g, (c) => `\\${c}`)}`
+      this.prepare(`DELETE FROM sync_meta WHERE key = ? OR key LIKE ? ESCAPE '\\'`).run(`unsettled:${docId}`, like)
     })()
   }
 

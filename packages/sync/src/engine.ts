@@ -1,5 +1,5 @@
 import { decodeImportBlobMeta, LoroDoc, VersionVector, type Frontiers } from 'loro-crdt'
-import { exportVerifiedSnapshot, importParts, isDocId, loroIsWorn, newId, noteLoroError, NotebookDoc, PageDoc, withHandles, type BoxState, type PMJSON } from '@slate/core'
+import { exportVerifiedSnapshot, importParts, isDocId, loroIsWorn, newId, noteLoroError, NotebookDoc, PageDoc, withHandles, type BoxState, type Handles, type PMJSON } from '@slate/core'
 import { boxesChangedSince, boxesTouched, boxMarkdown } from './conflicts'
 import { chunkPath, parseRemotePath, snapshotPath } from './paths'
 import type { ConflictRecord, LocalStore, RemoteDrive, SyncReport, SyncStatus } from './types'
@@ -93,9 +93,28 @@ interface PullState {
    * Data, not a fork of the doc: a fork cannot be freed by a handle scope across the pull's awaits.
    */
   remote: Uint8Array[]
+  /** The version at that last sync, as stored; undefined with `base`'s meaning, but also set when it cannot be compared. */
+  baseBytes: Uint8Array | undefined
+  /** How far the files taken in since that sync go, those of pulls that were cut off included. */
+  taken: Map<string, number>
+  /** An earlier pull was cut off: `remote` does not hold every file since `base`, but `taken` covers them. */
+  resumed: boolean
   conflicts: Map<string, { mine: string; device: string }>
   /** Boxes a remote change deleted while edited here, as they were before the import. */
   restores: Map<string, { box: BoxState; content: PMJSON | null }>
+}
+
+/**
+ * What a pull knows of a doc beyond the rows it stored, written before each row so that a pull cut off partway loses
+ * nothing: the next one that finishes lists the conflicts and puts the boxes back.
+ */
+interface Unsettled {
+  /** The doc's `base` when this was written, base64. Once `base` has moved, that pull finished and this is void. */
+  base: string
+  taken: Array<[string, number]>
+  localEdited: string[]
+  conflicts: Array<[string, { mine: string; device: string }]>
+  restores: Array<[string, { box: BoxState; content: PMJSON | null }]>
 }
 
 export const RESTORED_MESSAGE = 'A box deleted on another device was restored because you edited it'
@@ -142,6 +161,9 @@ const META = {
   held: 'heldErased',
   /** The last notice about them, so a run that changes nothing does not say it again. */
   heldNotice: 'heldErasedNotice',
+  /** The docs with an `Unsettled` record, and the record of each. */
+  unsettledDocs: 'unsettledDocs',
+  unsettled: (docId: string) => `unsettled:${docId}`,
   /** Set once `noteDamaged` told the person about this doc. */
   damaged: (docId: string) => `damaged:${docId}`,
 }
@@ -158,6 +180,33 @@ const encoded = (vv: VersionVector): Uint8Array => withHandles((h) => h.own(vv).
 function ahead(vv: VersionVector, base: VersionVector): boolean {
   for (const [peer, counter] of versionMap(vv)) if (counter > (versionMap(base).get(peer) ?? 0)) return true
   return false
+}
+
+/** How far `bytes` goes, peer by peer; nothing for bytes Loro does not recognise. */
+function endOf(bytes: Uint8Array): Map<string, number> {
+  try {
+    return withHandles((h) => {
+      const meta = decodeImportBlobMeta(bytes, false)
+      h.own(meta.partialStartVersionVector)
+      return versionMap(h.own(meta.partialEndVersionVector))
+    })
+  } catch {
+    return new Map()
+  }
+}
+
+/** Moves `vv` on to at least `to`. */
+function advance(vv: Map<string, number>, to: Iterable<[string, number]>): Map<string, number> {
+  for (const [peer, counter] of to) vv.set(peer, Math.max(counter, vv.get(peer) ?? 0))
+  return vv
+}
+
+const asVersion = (vv: Map<string, number>): VersionVector => VersionVector.parseJSON(vv as Map<`${number}`, number>)
+
+const base64 = (bytes: Uint8Array): string => {
+  let text = ''
+  for (const b of bytes) text += String.fromCharCode(b)
+  return btoa(text)
 }
 
 const isPage = (docId: string) => docId.startsWith('page:')
@@ -569,11 +618,23 @@ export class SyncEngine {
       localEdited: new Set(),
       base: undefined,
       remote: [],
+      baseBytes: await this.local.getBytesMeta(META.base(docId)),
+      taken: new Map(),
+      resumed: false,
       conflicts: new Map(),
       restores: new Map()
     }
-    const baseBytes = await this.local.getBytesMeta(META.base(docId))
+    const { baseBytes } = state
     if (!baseBytes) return state
+    // Deleted here since that sync: nothing to compare, and nothing to put a box back on.
+    if (state.empty) return state
+    const left = await this.jsonMeta<Unsettled | null>(META.unsettled(docId), null)
+    if (left !== null && left.base === base64(baseBytes)) {
+      state.resumed = true
+      state.taken = new Map(left.taken)
+      state.conflicts = new Map(left.conflicts)
+      state.restores = new Map(left.restores)
+    }
     try {
       if (this.incomparable.has(docId)) throw new Error('Not comparable')
       this.readBase(state, baseBytes)
@@ -601,28 +662,63 @@ export class SyncEngine {
         }
       await this.noteDamaged(docId)
     }
+    if (left !== null && state.resumed) for (const id of left.localEdited) state.localEdited.add(id)
     return state
   }
 
-  /** Finds the doc's version at this device's last finished sync, and the boxes edited here since. */
+  /**
+   * Writes down what this pull knows of a doc, `coming` included, before `coming` is stored. A doc this device never
+   * finished a sync of has nothing "mine" to lose. The list of docs is written first: a doc on it without a record
+   * is harmless.
+   */
+  private async noteUnsettled(docId: string, state: PullState, coming: Uint8Array | null, listed: Set<string>): Promise<void> {
+    if (!state.baseBytes) return
+    if (coming) advance(state.taken, endOf(coming))
+    if (!listed.has(docId)) {
+      listed.add(docId)
+      await this.local.setMeta(META.unsettledDocs, JSON.stringify([...listed]))
+    }
+    const note: Unsettled = {
+      base: base64(state.baseBytes),
+      taken: [...state.taken],
+      localEdited: [...state.localEdited],
+      conflicts: [...state.conflicts],
+      restores: [...state.restores]
+    }
+    await this.local.setMeta(META.unsettled(docId), JSON.stringify(note))
+  }
+
+  /**
+   * Finds the doc's version at this device's last finished sync, and the boxes edited here since. What a pull that was
+   * cut off stored since then is not an edit made here.
+   */
   private readBase(state: PullState, baseBytes: Uint8Array): void {
     const { doc } = state
+    /** `base` with the files taken in since. */
+    const known = (h: Handles, base: VersionVector) => (state.taken.size === 0 ? base : h.own(asVersion(this.within(doc, advance(versionMap(base), state.taken)))))
     if (doc.isShallow()) {
       // A base from before the history was erased reads as the shallow point: every edit since is "mine".
       const at = withHandles((h) => {
         const base = h.own(VersionVector.decode(baseBytes))
-        return ahead(h.own(doc.shallowSinceVV()), base) ? doc.shallowSinceFrontiers() : doc.vvToFrontiers(base)
+        if (ahead(h.own(doc.shallowSinceVV()), base)) return { base: doc.shallowSinceFrontiers(), known: doc.shallowSinceFrontiers() }
+        return { base: doc.vvToFrontiers(base), known: doc.vvToFrontiers(known(h, base)) }
       })
-      state.localEdited = boxesChangedSince(doc, at).contentEdited
-      state.base = at
+      state.localEdited = boxesChangedSince(doc, at.known).contentEdited
+      state.base = at.base
       return
     }
     state.localEdited = withHandles((h) => {
       const base = h.own(VersionVector.decode(baseBytes))
-      const at = doc.vvToFrontiers(base)
-      state.base = at
-      return boxesTouched(h.own(doc.forkAt(at)), doc.export({ mode: 'update', from: base })).contentEdited
+      state.base = doc.vvToFrontiers(base)
+      const from = known(h, base)
+      return boxesTouched(h.own(doc.forkAt(doc.vvToFrontiers(from))), doc.export({ mode: 'update', from })).contentEdited
     })
+  }
+
+  /** `vv` without what `doc` does not hold: a file can name more than could be taken in. */
+  private within(doc: LoroDoc, vv: Map<string, number>): Map<string, number> {
+    const held = withHandles((h) => versionMap(h.own(doc.oplogVersion())))
+    return new Map([...vv].flatMap(([peer, counter]) => (held.has(peer) ? [[peer, Math.min(counter, held.get(peer)!)]] : [])))
   }
 
   /**
@@ -696,15 +792,12 @@ export class SyncEngine {
     const { base } = state
     if (!base || state.conflicts.size === 0) return new Map()
     return withHandles((h) => {
-      if (state.doc.isShallow()) {
-        // No fork at `base` to import into: the version holding `base` and this pull's remote ops is checked out instead.
-        const vv = new Map(versionMap(h.own(state.doc.frontiersToVV(base))))
-        for (const bytes of state.remote) {
-          const meta = decodeImportBlobMeta(bytes, false)
-          for (const [peer, counter] of versionMap(h.own(meta.partialEndVersionVector))) vv.set(peer, Math.max(counter, vv.get(peer) ?? 0))
-          h.own(meta.partialStartVersionVector)
-        }
-        const at = state.doc.vvToFrontiers(h.own(VersionVector.parseJSON(vv as Map<`${number}`, number>)))
+      if (state.doc.isShallow() || state.resumed) {
+        // No fork at `base` to import into, or not every file to import: the version holding `base` and the remote ops
+        // since is checked out instead.
+        const vv = advance(new Map(versionMap(h.own(state.doc.frontiersToVV(base)))), state.taken)
+        for (const bytes of state.remote) advance(vv, endOf(bytes))
+        const at = state.doc.vvToFrontiers(h.own(asVersion(this.within(state.doc, vv))))
         const remoteOnly = h.own(state.doc.fork())
         remoteOnly.checkout(at)
         return new Map([...state.conflicts.keys()].map((boxId) => [boxId, boxMarkdown(remoteOnly, boxId)]))
@@ -715,7 +808,7 @@ export class SyncEngine {
     })
   }
 
-  private async settle(docId: string, state: PullState, counts: Counts): Promise<void> {
+  private async settle(docId: string, state: PullState, counts: Counts, listed: Set<string>): Promise<void> {
     // Everything pulled is stored by now. What cannot be compared or put back is reported, and stops nothing else.
     let conflicts: ConflictRecord[] = []
     let restored: { boxes: number; update: Uint8Array } | null = null
@@ -729,6 +822,10 @@ export class SyncEngine {
       await this.local.addConflict(conflict)
       counts.conflicts++
     }
+    if (state.conflicts.size > 0) {
+      state.conflicts = new Map()
+      await this.noteUnsettled(docId, state, null, listed)
+    }
     try {
       restored = this.restoreBoxes(state)
     } catch (err) {
@@ -737,6 +834,8 @@ export class SyncEngine {
     }
     if (!restored) return
     await this.local.appendRemote(docId, restored.update)
+    state.restores = new Map()
+    await this.noteUnsettled(docId, state, null, listed)
     for (let i = 0; i < restored.boxes; i++) await this.local.notify(RESTORED_MESSAGE)
   }
 
@@ -782,6 +881,7 @@ export class SyncEngine {
       const ownPresent = new Set<string>()
       let unverified = 0
       const erasedHere = new Set<string>()
+      const unsettled = new Set(await this.jsonMeta<string[]>(META.unsettledDocs, []))
       // Snapshots first: an erased history's snapshot must be a doc's first row, before the chunks built on it.
       const items = [...page.items].sort((x, y) => Number(!x.path.includes('/snapshot-')) - Number(!y.path.includes('/snapshot-')))
       for (const item of items) {
@@ -832,7 +932,7 @@ export class SyncEngine {
         if (shallow) {
           let outcome: 'taken' | 'kept' | 'unreadable'
           try {
-            outcome = await this.takeErased(parsed.docId, state, bytes, shallow, parsed.deviceId, counts)
+            outcome = await this.takeErased(parsed.docId, state, bytes, shallow, parsed.deviceId, counts, unsettled)
           } catch (err) {
             noteLoroError(err)
             // The header read with its checksum unchecked: a damaged or hostile body throws here, and is skipped like
@@ -865,18 +965,38 @@ export class SyncEngine {
         state.empty = false
         // Nothing edited here since the last sync: no conflict can arise, so nothing is kept for "theirs".
         if (state.localEdited.size > 0) state.remote.push(bytes)
+        await this.noteUnsettled(parsed.docId, state, bytes, unsettled)
         await this.local.appendRemote(parsed.docId, bytes)
         await this.local.markSeen(item.id, item.eTag)
         counts.pulled++
         await yieldToEventLoop()
       }
+      // Docs an earlier pull was cut off in, with nothing new this time.
+      for (const docId of unsettled) {
+        if (states.has(docId)) continue
+        try {
+          states.set(docId, await this.pullState(docId))
+        } catch (err) {
+          // Stays on the list for a run that can load it.
+          if (!(err instanceof DamagedDoc)) throw err
+        }
+      }
       await this.local.setMeta(META.cursor, page.cursor)
       for (const [docId, state] of states) {
-        await this.local.setBytesMeta(META.pushed(docId), encoded(this.afterPull(state)))
-        await this.local.setBytesMeta(META.base(docId), encoded(state.doc.oplogVersion()))
+        // Deleted here since that pull was cut off: there is nothing to put a box back on.
+        const gone = unsettled.has(docId) && state.parts.length === 0
+        const pushed = encoded(this.afterPull(state))
+        const base = encoded(state.doc.oplogVersion())
         if (state.unreadable) await this.noteDamaged(docId)
-        await this.settle(docId, state, counts)
+        // Before `base` moves, which voids the record of what there is to settle.
+        if (!gone) {
+          await this.settle(docId, state, counts, unsettled)
+          await this.local.setBytesMeta(META.pushed(docId), pushed)
+          await this.local.setBytesMeta(META.base(docId), base)
+        }
+        if (unsettled.has(docId)) await this.local.setMeta(META.unsettled(docId), 'null')
       }
+      if (unsettled.size > 0) await this.local.setMeta(META.unsettledDocs, JSON.stringify([...unsettled].filter((docId) => !states.has(docId))))
       for (const [docId, bytes] of pushedAt) {
         if (states.has(docId)) continue
         const stored = await this.local.getBytesMeta(META.base(docId))
@@ -910,11 +1030,12 @@ export class SyncEngine {
     bytes: Uint8Array,
     range: { since: VersionVector; end: VersionVector },
     device: string,
-    counts: Counts
+    counts: Counts,
+    unsettled: Set<string>
   ): Promise<'taken' | 'kept'> {
     const before = state.doc.oplogVersion()
     try {
-      return await this.takeErasedFrom(before, docId, state, bytes, range, device, counts)
+      return await this.takeErasedFrom(before, docId, state, bytes, range, device, counts, unsettled)
     } finally {
       before.free()
     }
@@ -927,7 +1048,8 @@ export class SyncEngine {
     bytes: Uint8Array,
     range: { since: VersionVector; end: VersionVector },
     device: string,
-    counts: Counts
+    counts: Counts,
+    unsettled: Set<string>
   ): Promise<'taken' | 'kept'> {
     // Such a snapshot stands on its own, so one that does not read whole on its own is damaged: refused by the caller.
     const alone = new LoroDoc()
@@ -940,6 +1062,7 @@ export class SyncEngine {
     if (!ahead(range.since, before) && withHandles((h) => importsCleanly(h.own(state.doc.fork()), bytes))) {
       this.takeIn(docId, state, bytes, device)
       if (state.localEdited.size > 0) state.remote.push(bytes)
+      await this.noteUnsettled(docId, state, bytes, unsettled)
       // As an update, not the snapshot: a shallow snapshot after other rows is not one every loader reads.
       if (withHandles((h) => ahead(h.own(state.doc.oplogVersion()), before))) await this.local.appendRemote(docId, state.doc.export({ mode: 'update', from: before }))
       return 'taken'
@@ -958,6 +1081,9 @@ export class SyncEngine {
       state.pushed = state.doc.oplogVersion()
       state.localEdited = new Set()
       state.base = undefined
+      state.baseBytes = undefined
+      state.taken = new Map()
+      state.resumed = false
       state.remote = []
       return 'taken'
     }
@@ -1011,6 +1137,6 @@ export class SyncEngine {
       if ((before.get(peer) ?? 0) > (pushed.get(peer) ?? 0)) continue
       next.set(peer, Math.max(counter, pushed.get(peer) ?? 0))
     }
-    return VersionVector.parseJSON(next as Map<`${number}`, number>)
+    return asVersion(next)
   }
 }
