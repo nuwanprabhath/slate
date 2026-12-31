@@ -21,6 +21,11 @@ A newer notes database engine and dependency updates (#35, #36).
 - js-yaml 4.3.3, which the updater reads the release feed with.
 - For maintainers: release and merge approvals can ask for a second, post-quantum signature. It is not switched on yet.
 
+### Fixed
+
+- A page or notebook that Slate cannot fully read no longer holds up the sync of the others. It keeps what is stored, and a
+  notice says so once.
+
 ## [0.10.1] - 2026-12-24
 
 A fix for a window that could stay hidden, and Dependabot's updates (#32, #33).
