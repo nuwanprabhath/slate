@@ -1,5 +1,5 @@
 import { decodeImportBlobMeta, LoroDoc, VersionVector, type Frontiers } from 'loro-crdt'
-import { exportVerifiedSnapshot, importParts, isDocId, newId, NotebookDoc, PageDoc, withHandles, type BoxState, type PMJSON } from '@slate/core'
+import { exportVerifiedSnapshot, importParts, isDocId, loroIsWorn, newId, noteLoroError, NotebookDoc, PageDoc, withHandles, type BoxState, type PMJSON } from '@slate/core'
 import { boxesChangedSince, boxesTouched, boxMarkdown } from './conflicts'
 import { chunkPath, parseRemotePath, snapshotPath } from './paths'
 import type { ConflictRecord, LocalStore, RemoteDrive, SyncReport, SyncStatus } from './types'
@@ -142,7 +142,7 @@ const META = {
   held: 'heldErased',
   /** The last notice about them, so a run that changes nothing does not say it again. */
   heldNotice: 'heldErasedNotice',
-  /** Set once the person was told that this doc holds a change that cannot be fully read. */
+  /** Set once `noteDamaged` told the person about this doc. */
   damaged: (docId: string) => `damaged:${docId}`,
 }
 
@@ -181,6 +181,7 @@ function rebuilt(parts: readonly Uint8Array[]): LoroDoc {
     importParts(doc, parts)
     return doc
   } catch (err) {
+    noteLoroError(err)
     release(doc)
     throw err
   }
@@ -191,6 +192,16 @@ function importsCleanly(doc: LoroDoc, bytes: Uint8Array): boolean {
   try {
     const status = doc.import(bytes)
     return status.pending === null || status.pending.size === 0
+  } catch (err) {
+    noteLoroError(err)
+    return false
+  }
+}
+
+function opens(bytes: Uint8Array): boolean {
+  try {
+    release(rebuilt([bytes]))
+    return true
   } catch {
     return false
   }
@@ -198,6 +209,16 @@ function importsCleanly(doc: LoroDoc, bytes: Uint8Array): boolean {
 
 /** The stored rows of a doc do not load. Costs that doc its turn, never the sync of the others. */
 class DamagedDoc extends Error {}
+
+export const RESTART_MESSAGE = 'Slate must be restarted before it can sync again'
+
+/**
+ * Ends the run, as an error, once Loro has failed too often in this process for a failure to say anything about the
+ * doc at hand. Nothing after it is stored, skipped or marked as seen; the next start of the app goes on from there.
+ */
+function assertLoroSound(): void {
+  if (loroIsWorn()) throw new Error(RESTART_MESSAGE)
+}
 
 /** Whether everything Slate shows of a doc can be read: what the page editor, or the notebook's tree, would ask for. */
 function readsWhole(docId: string, doc: LoroDoc): boolean {
@@ -211,7 +232,8 @@ function readsWhole(docId: string, doc: LoroDoc): boolean {
       notebook.openOn()
     }
     return true
-  } catch {
+  } catch (err) {
+    noteLoroError(err)
     return false
   }
 }
@@ -254,8 +276,11 @@ export class SyncEngine {
   private forgotten = false
   /** This run's answer to "which devices on the remote are older than 0.8", read once and only when needed. */
   private olderDevices: Promise<string[]> | undefined
-  /** Docs whose snapshot did not open: not compacted again by this engine, as every failed check costs memory for good. */
+  /** Docs whose snapshot did not open: not compacted again by this engine (see `exportVerifiedSnapshot`). */
   private readonly refusedCompaction = new Set<string>()
+  /** Docs whose rows did not load, or whose last synced state could not be rebuilt: not tried again by this engine. */
+  private readonly unloadable = new Set<string>()
+  private readonly incomparable = new Set<string>()
 
   constructor(opts: SyncEngineOptions) {
     this.local = opts.local
@@ -278,6 +303,7 @@ export class SyncEngine {
     const counts: Counts = { pushed: 0, pulled: 0, conflicts: 0 }
     this.signal = opts.signal
     try {
+      assertLoroSound()
       // Every write below (uploads and removals alike) comes after this.
       await this.beforeUpload?.()
       const pushedAt = new Map<string, Uint8Array>()
@@ -291,6 +317,8 @@ export class SyncEngine {
           version = await this.pushDoc(docId, counts)
         } catch (err) {
           if (!(err instanceof DamagedDoc)) throw err
+          // Its edits are not sent, so every run considers it again until one can load it.
+          held.add(docId)
           await this.noteDamaged(docId)
           continue
         }
@@ -350,13 +378,17 @@ export class SyncEngine {
   }
 
   private async loadWithStatus(docId: string): Promise<{ doc: LoroDoc; parts: Uint8Array[]; pending: boolean }> {
+    if (this.unloadable.has(docId)) throw new DamagedDoc(docId)
     const parts = await this.local.loadDoc(docId)
     const doc = new LoroDoc()
     try {
       const status = importParts(doc, parts)
       return { doc, parts, pending: status.pending !== null && status.pending.size > 0 }
-    } catch {
+    } catch (err) {
+      noteLoroError(err)
       release(doc)
+      assertLoroSound()
+      this.unloadable.add(docId)
       throw new DamagedDoc(docId)
     }
   }
@@ -542,10 +574,13 @@ export class SyncEngine {
     const baseBytes = await this.local.getBytesMeta(META.base(docId))
     if (!baseBytes) return state
     try {
+      if (this.incomparable.has(docId)) throw new Error('Not comparable')
       this.readBase(state, baseBytes)
-    } catch {
-      // The stored doc holds a change Loro takes in but cannot go back over, so which boxes were edited here is
-      // unknown. The other devices' edits still merge. No conflict is listed, as there is no "theirs" to show, but
+    } catch (err) {
+      noteLoroError(err)
+      assertLoroSound()
+      this.incomparable.add(docId)
+      // Which boxes were edited here is unknown. The other devices' edits still merge. No conflict is listed, as there is no "theirs" to show, but
       // when this device did edit the page, every box counts as edited here: one deleted elsewhere is put back.
       state.base = undefined
       state.localEdited = new Set()
@@ -594,18 +629,20 @@ export class SyncEngine {
     }
     try {
       this.detect(state, bytes, device)
-    } catch {
+    } catch (err) {
+      noteLoroError(err)
       // Bytes Loro refuses are refused again below. A doc that cannot be compared still takes the edit in.
       undo()
     }
     try {
-      // A doc that holds something takes only the history from a snapshot, and never looks at the rest of it. Loading
-      // the stored rows does, so whatever is not plainly an update goes in only if the doc still loads with it.
+      // Rows are loaded together, which checks more than importing one by one: whatever is not plainly an update goes
+      // in only if the doc still loads with it.
       if (blobMode(bytes, false) !== 'update') release(rebuilt([...state.parts, bytes]))
       state.doc.import(bytes)
     } catch (err) {
+      noteLoroError(err)
       undo()
-      // Bytes that pass for a Loro file can fail half-way in, and leave the doc they went into unusable.
+      // Go on from what is stored, not from a doc whose import did not finish.
       if (blobMode(bytes, true) !== null) {
         const without = rebuilt(state.parts)
         release(state.doc)
@@ -675,7 +712,8 @@ export class SyncEngine {
     let restored: { boxes: number; update: Uint8Array } | null = null
     try {
       conflicts = this.conflictsOf(docId, state)
-    } catch {
+    } catch (err) {
+      noteLoroError(err)
       await this.noteDamaged(docId)
     }
     for (const conflict of conflicts) {
@@ -684,7 +722,8 @@ export class SyncEngine {
     }
     try {
       restored = this.restoreBoxes(state)
-    } catch {
+    } catch (err) {
+      noteLoroError(err)
       await this.noteDamaged(docId)
     }
     if (!restored) return
@@ -745,6 +784,7 @@ export class SyncEngine {
           continue
         }
         if (item.deleted || (await this.local.seen(item.id, item.eTag))) continue
+        assertLoroSound()
         // A remote names folders, so it could name a document Slate never made; that file is refused unfetched
         // and counted in the notice, and the rest of the listing still syncs.
         if (!isDocId(parsed.docId) || (item.size !== undefined && item.size > MAX_FILE_BYTES)) {
@@ -771,8 +811,8 @@ export class SyncEngine {
             state = await this.pullState(parsed.docId)
           } catch (err) {
             if (!(err instanceof DamagedDoc)) throw err
-            // What is stored of this doc does not load: the edit is kept beside it, and the other docs go on.
-            if (blobMode(bytes, false) !== null) await this.local.appendRemote(parsed.docId, bytes)
+            // What is stored of this doc does not load: an edit that opens by itself is kept beside it.
+            if (opens(bytes)) await this.local.appendRemote(parsed.docId, bytes)
             await this.local.markSeen(item.id, item.eTag)
             await this.noteDamaged(parsed.docId)
             continue
@@ -784,7 +824,8 @@ export class SyncEngine {
           let outcome: 'taken' | 'kept' | 'unreadable'
           try {
             outcome = await this.takeErased(parsed.docId, state, bytes, shallow, parsed.deviceId, counts)
-          } catch {
+          } catch (err) {
+            noteLoroError(err)
             // The header read with its checksum unchecked: a damaged or hostile body throws here, and is skipped like
             // any unverifiable file rather than failing this and every later run on it.
             outcome = 'unreadable'
@@ -807,6 +848,7 @@ export class SyncEngine {
             erasedHere.add(parsed.docId)
             continue
           }
+          await yieldToEventLoop()
           // Bytes that are not a Loro update, or that would leave the doc unreadable, are skipped like unverifiable ones.
           unverified++
           continue
@@ -823,6 +865,7 @@ export class SyncEngine {
       for (const [docId, state] of states) {
         await this.local.setBytesMeta(META.pushed(docId), encoded(this.afterPull(state)))
         await this.local.setBytesMeta(META.base(docId), encoded(state.doc.oplogVersion()))
+        if (state.unreadable) await this.noteDamaged(docId)
         await this.settle(docId, state, counts)
       }
       for (const [docId, bytes] of pushedAt) {

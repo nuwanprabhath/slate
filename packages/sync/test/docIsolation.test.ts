@@ -2,8 +2,8 @@
 // The failures are stubbed, each at the Loro or PageDoc call the engine makes.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LoroDoc } from 'loro-crdt'
-import { PageDoc } from '@slate/core'
-import { DAMAGED_DOC_MESSAGE, RESTORED_MESSAGE, SyncEngine, unverifiedMessage } from '../src/engine'
+import { LORO_FAULT_LIMIT, noteLoroError, PageDoc, resetLoroFaults } from '@slate/core'
+import { DAMAGED_DOC_MESSAGE, RESTART_MESSAGE, RESTORED_MESSAGE, SyncEngine, unverifiedMessage } from '../src/engine'
 import { snapshotPath } from '../src/paths'
 import { memoryDrive, type MemoryDrive } from './memoryDrive'
 import { addTextBox, appendText, boxText, editPage, memoryLocal, type MemoryLocal } from './memoryLocal'
@@ -40,7 +40,10 @@ function markerIsUnreadable(): void {
   })
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  resetLoroFaults()
+})
 
 describe('a doc that cannot be fully handled', () => {
   it('goes on merging when its last synced state cannot be rebuilt, says so once, and puts back a box edited here and deleted elsewhere', async () => {
@@ -186,5 +189,46 @@ describe('a doc that cannot be fully handled', () => {
     expect(a.local.notes).toEqual([DAMAGED_DOC_MESSAGE])
     await b.engine.syncOnce()
     expect(text(b.local, OTHER, other)).toBe('other mine')
+  })
+
+  it('sends the edits of a doc that did not load once a later run can load it', async () => {
+    const { remote, a, b, box } = await pair()
+    editPage(a.local, PAGE, (p) => appendText(p, box, ' mine'))
+    const rows = a.local.docs.get(PAGE)!
+    a.local.docs.set(PAGE, [...rows, new Uint8Array([1, 2, 3])])
+    expect(await a.engine.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 0 })
+    a.local.docs.set(PAGE, rows)
+    const restarted = new SyncEngine({ local: a.local, remote, deviceId: 'A', deviceName: 'A' })
+    expect(await restarted.syncOnce()).toMatchObject({ status: 'idle-synced', pushed: 1 })
+    await b.engine.syncOnce()
+    expect(text(b.local, PAGE, box)).toBe('page mine')
+  })
+
+  it('stops as an error, with nothing stored, skipped or passed over, once Loro itself keeps failing', async () => {
+    const { remote, a, b, box, other } = await pair()
+    for (let i = 0; i < LORO_FAULT_LIMIT + 5; i++) {
+      editPage(b.local, i % 2 ? PAGE : OTHER, (p) => appendText(p, i % 2 ? box : other, '.'))
+      await b.engine.syncOnce()
+    }
+    const rows = [...a.local.docs].map(([id, parts]) => [id, parts.length])
+    const cursor = await a.local.getMeta('deltaCursor')
+    const failure = Object.assign(new Error('unreachable'), { name: 'RuntimeError' })
+    for (let i = 0; i < LORO_FAULT_LIMIT - 1; i++) noteLoroError(failure)
+    const seen = vi.spyOn(a.local, 'markSeen')
+    const importBatch = vi.spyOn(LoroDoc.prototype, 'importBatch').mockImplementation(() => {
+      throw failure
+    })
+    for (let i = 0; i < 2; i++) expect(await a.engine.syncOnce()).toMatchObject({ status: 'error', message: RESTART_MESSAGE, pulled: 0 })
+    expect(importBatch).toHaveBeenCalledTimes(1)
+    expect(seen).not.toHaveBeenCalled()
+    expect([...a.local.docs].map(([id, parts]) => [id, parts.length])).toEqual(rows)
+    expect(await a.local.getMeta('deltaCursor')).toBe(cursor)
+    expect(a.local.notes).toEqual([])
+
+    vi.restoreAllMocks()
+    resetLoroFaults()
+    const restarted = new SyncEngine({ local: a.local, remote, deviceId: 'A', deviceName: 'A' })
+    expect((await restarted.syncOnce()).status).toBe('idle-synced')
+    expect([text(a.local, PAGE, box), text(a.local, OTHER, other)]).toEqual([text(b.local, PAGE, box), text(b.local, OTHER, other)])
   })
 })

@@ -1,5 +1,6 @@
 import { decodeImportBlobMeta, LoroDoc, type ImportStatus } from 'loro-crdt'
 import { withHandles } from './handles'
+import { noteLoroError } from './loroFaults'
 
 function isShallowSnapshot(bytes: Uint8Array): boolean {
   try {
@@ -73,14 +74,14 @@ export function exportVerifiedSnapshot(doc: LoroDoc): Uint8Array | null {
     // Loro decodes a snapshot's containers when they are first read, so an import alone proves little.
     check.toJSON()
     return withHandles((h) => h.own(check.oplogVersion()).compare(h.own(doc.oplogVersion()))) === 0 ? snapshot : null
-  } catch {
+  } catch (err) {
+    noteLoroError(err)
     return null
   } finally {
     try {
       check.free()
     } catch {
-      // A read that failed inside Loro leaves its doc borrowed, and freeing it throws. The answer is null already, and
-      // the caller must get that and not an error: one such doc would otherwise stop the sync of every other.
+      // A read that failed inside Loro leaves its doc borrowed, and freeing it throws. The answer is null all the same.
     }
   }
 }

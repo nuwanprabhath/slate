@@ -1,6 +1,6 @@
 import type { KeyHandle } from '@slate/native'
 import { openDatabase, type Database } from './db/openDatabase'
-import { exportVerifiedSnapshot, importParts } from '@slate/core'
+import { exportVerifiedSnapshot, importParts, loroIsWorn } from '@slate/core'
 import { LoroDoc } from 'loro-crdt'
 import type { ImportRecord } from '@slate/importer'
 import type { ConflictRecord } from '@slate/sync'
@@ -117,7 +117,7 @@ export class DocStore {
   /** Per doc, the highest update id the last compaction folded into the snapshot (`loadSince`). */
   private readonly compactedThrough = new Map<string, number>()
   private readonly removals = new Map<string, number>()
-  /** Docs whose snapshot did not open: not compacted again by this store, as every failed check costs memory for good. */
+  /** Docs whose snapshot did not open: not compacted again by this store (see `exportVerifiedSnapshot`). */
   private readonly refusedCompaction = new Set<string>()
   private readonly statements = new Map<string, Database.Statement>()
   /**
@@ -511,7 +511,7 @@ export class DocStore {
   }
 
   compact(docId: string): void {
-    if (this.refusedCompaction.has(docId)) return
+    if (this.refusedCompaction.has(docId) || loroIsWorn()) return
     this.beforeCompact(docId)
     this.db.transaction(() => {
       const parts = this.load(docId)
