@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SlateNative } from '@slate/native'
@@ -113,7 +113,11 @@ describe('SQLCipher on the module boundary (audit C3)', () => {
 
   it('T-DB-01: a database SQLCipher 4.19 left with an unfinished log opens, takes writes and changes key', () => {
     const file = tempFile()
-    for (const end of ['', '-wal']) copyFileSync(join(__dirname, 'fixtures', `sqlcipher-4.19.db${end}`), file + end)
+    for (const [end, sha256] of [['', manifest419.sha256], ['-wal', manifest419.walSha256]] as const) {
+      const bytes = readFileSync(join(__dirname, 'fixtures', `sqlcipher-4.19.db${end}`))
+      expect(Buffer.from(dbModule().native.sha256(bytes)).toString('hex'), 'the files 4.19 wrote, not later ones').toBe(sha256)
+      writeFileSync(file + end, bytes)
+    }
     const [key, toKey] = [importKey(Buffer.from(manifest419.keyHex, 'hex'), 'db'), testKey()]
     const terms = Array.from({ length: manifest419.pages }, (_, i) => `term${i}`)
     const check = (db: Database.Database, want: string[]): void => {
